@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Cpu,
   Mic,
   MicOff,
+  PhoneCall,
   Send,
   Square,
   Trash2,
@@ -12,6 +14,9 @@ import {
 } from 'lucide-react';
 import { useAgency } from '../store/AgencyContext';
 import { AgentIcon } from '../components/Icons';
+import { TeamCallOverlay } from '../components/TeamCallOverlay';
+import { RealAISetupModal } from '../components/RealAISetupModal';
+import { getActiveProvider } from '../services/aiProvider';
 import {
   createSpeechRecognizer,
   getVoiceCapabilities,
@@ -55,6 +60,9 @@ export const WarRoomPage: React.FC = () => {
   const [listening, setListening] = useState(false);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
   const [showAgentPicker, setShowAgentPicker] = useState(false);
+  const [callOpen, setCallOpen] = useState(false);
+  const [aiSetupOpen, setAiSetupOpen] = useState(false);
+  const isRealAI = settings.operatingMode === 'real_ai' && !!getActiveProvider(settings);
 
   const stopRef = useRef(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -217,11 +225,19 @@ export const WarRoomPage: React.FC = () => {
           <div className="row gap-2">
             <button
               type="button"
+              className="btn btn-sm btn-success"
+              style={{ minHeight: 34, fontSize: '0.74rem', padding: '0 11px' }}
+              onClick={() => setCallOpen(true)}
+            >
+              <PhoneCall size={14} /> Call Team
+            </button>
+            <button
+              type="button"
               className="btn btn-sm btn-secondary"
-              style={{ minHeight: 32, fontSize: '0.72rem' }}
+              style={{ minHeight: 34, fontSize: '0.72rem', padding: '0 10px' }}
               onClick={() => setShowAgentPicker((v) => !v)}
             >
-              {selectedIds.length} Selected
+              {selectedIds.length}
             </button>
             <button
               type="button"
@@ -239,6 +255,30 @@ export const WarRoomPage: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {!isRealAI && (
+          <button
+            type="button"
+            className="row-between"
+            style={{
+              width: '100%',
+              padding: '7px 10px',
+              borderRadius: 9,
+              background: 'rgba(34,197,94,0.1)',
+              border: '1px solid rgba(34,197,94,0.28)',
+              fontSize: '0.73rem',
+              color: '#86efac',
+              textAlign: 'left',
+            }}
+            onClick={() => setAiSetupOpen(true)}
+          >
+            <span className="row gap-2">
+              <Cpu size={14} />
+              <strong>Want REAL AI?</strong> Paste free Gemini/Groq key (30 sec)
+            </span>
+            <span style={{ fontWeight: 700 }}>Setup →</span>
+          </button>
+        )}
 
         {/* Preset Group Tabs */}
         <div className="tabs" style={{ marginBottom: 0 }}>
@@ -470,6 +510,17 @@ export const WarRoomPage: React.FC = () => {
           </button>
         </div>
       </form>
+
+      {callOpen && (
+        <TeamCallOverlay
+          projectId={projectId || null}
+          selectedAgentIds={selectedIds}
+          onClose={() => setCallOpen(false)}
+          onOpenRealAISetup={() => setAiSetupOpen(true)}
+        />
+      )}
+
+      {aiSetupOpen && <RealAISetupModal onClose={() => setAiSetupOpen(false)} />}
     </div>
   );
 };

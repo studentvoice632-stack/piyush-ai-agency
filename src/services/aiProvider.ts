@@ -430,7 +430,10 @@ export async function generateAgentReply(req: AgentReplyRequest): Promise<AgentR
   }
 
   const contextBlock = buildContextSummary(agent, project, allTasks, allProjects, growthEntries, settings);
-  const fullSystemPrompt = `${agent.systemPrompt}\n\n--- LIVE AGENCY CONTEXT ---\n${contextBlock}`;
+  const callRule = req.isGroupRoom
+    ? `\nGROUP CONFERENCE CALL RULE: Reply concisely in 2-4 spoken sentences (no markdown bullets or headings). Speak naturally in the exact language Piyush used (if he writes Hinglish/Hindi, reply in natural Hinglish; address him respectfully as Boss Piyush). Stick strictly to your own agent role.`
+    : `\nLANGUAGE RULE: Match Piyush's language naturally (Hindi/Hinglish or English). Address him as Boss Piyush when appropriate.`;
+  const fullSystemPrompt = `${agent.systemPrompt}${callRule}\n\n--- LIVE AGENCY CONTEXT ---\n${contextBlock}`;
   const fullUserMessage = attachmentSummary
     ? `${userMessage}\n\n[Attachments provided by owner: ${attachmentSummary}]`
     : userMessage;

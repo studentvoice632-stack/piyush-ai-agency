@@ -18,10 +18,10 @@ export const DEFAULT_PROVIDERS: AIProviderConfig[] = [
     id: 'gemini',
     label: 'Google Gemini (Free Tier API)',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-    model: 'gemini-2.0-flash',
+    model: 'gemini-3.5-flash-lite',
     apiKey: '',
     enabled: false,
-    notes: 'Get a personal free-tier key from Google AI Studio. Rate limits apply; stored strictly in your browser.',
+    notes: 'Get a personal free-tier key from Google AI Studio (supports AIza... and newer AQ... Auth keys). Auto-detects active models on 404.',
   },
   {
     id: 'groq',

@@ -43,15 +43,23 @@ export const RealAISetupModal: React.FC<RealAISetupModalProps> = ({ onClose }) =
       return;
     }
 
+    const finalProvider = result.detectedModel
+      ? { ...updatedProvider, model: result.detectedModel }
+      : updatedProvider;
     const nextProviders = settings.providers.map((p) =>
-      p.id === providerId ? updatedProvider : p
+      p.id === providerId ? finalProvider : p
     );
     await updateSettings({
       providers: nextProviders,
       activeProviderId: providerId,
       operatingMode: 'real_ai',
     });
-    toast('REAL AI MODE activated! Saare 13 agents ab asli AI se baat karenge.', 'success');
+    toast(
+      result.detectedModel
+        ? `REAL AI active with "${result.detectedModel}"! Saare 13 agents ab live AI par hain.`
+        : 'REAL AI MODE activated! Saare 13 agents ab asli AI se baat karenge.',
+      'success'
+    );
     onClose();
   };
 

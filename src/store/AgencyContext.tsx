@@ -320,10 +320,15 @@ export const AgencyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       ]);
 
       if (storedSettings?.value) {
-        // Merge provider list in case new provider templates were added
+        // Merge provider list & auto-migrate retired Gemini model IDs
         const mergedProviders = DEFAULT_SETTINGS.providers.map((dp) => {
           const existing = storedSettings.value.providers?.find((p) => p.id === dp.id);
-          return existing ? { ...dp, ...existing } : dp;
+          if (!existing) return dp;
+          const merged = { ...dp, ...existing };
+          if (merged.id === 'gemini' && /^gemini-(1\.0|1\.5|2\.0)-/i.test(merged.model.trim())) {
+            merged.model = 'gemini-3.5-flash-lite';
+          }
+          return merged;
         });
         setSettings({ ...DEFAULT_SETTINGS, ...storedSettings.value, providers: mergedProviders });
       } else {

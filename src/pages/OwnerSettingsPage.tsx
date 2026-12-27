@@ -49,8 +49,11 @@ export const OwnerSettingsPage: React.FC = () => {
     setTestingId(id);
     const res = await testProviderConnection(p);
     setTestResult((prev) => ({ ...prev, [id]: res }));
+    if (res.ok && res.detectedModel && res.detectedModel !== p.model) {
+      patchProvider(id, { model: res.detectedModel, enabled: true });
+    }
     setTestingId(null);
-    toast(res.ok ? 'AI provider connected!' : res.message, res.ok ? 'success' : 'error');
+    toast(res.ok ? res.message : res.message.slice(0, 140), res.ok ? 'success' : 'error');
   };
 
   const handleBackupExport = async () => {

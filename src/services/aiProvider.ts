@@ -82,14 +82,51 @@ export function getActiveProvider(settings: AgencySettings): AIProviderConfig | 
   return p;
 }
 
-async function callGemini(
+export async function listAvailableGeminiModels(provider: AIProviderConfig): Promise<string[]> {
+  const base = provider.baseUrl.replace(/\/$/, '');
+  const key = encodeURIComponent(provider.apiKey.trim());
+  const res = await fetch(`${base}/models?key=${key}`);
+  if (!res.ok) {
+    throw new Error(`ListModels HTTP ${res.status}`);
+  }
+  const data = (await res.json()) as {
+    models?: { name?: string; supportedGenerationMethods?: string[] }[];
+  };
+  const valid = (data.models ?? [])
+    .filter((m) => (m.supportedGenerationMethods ?? []).includes('generateContent'))
+    .map((m) => (m.name ?? '').replace(/^models\//, ''))
+    .filter(
+      (n) =>
+        n.startsWith('gemini-') &&
+        !/embedding|imagen|veo|tts|live|audio|image|robotics|computer-use|aqa|lyria/i.test(n)
+    );
+
+  // Rank fastest/newest general flash & lite models first for free-tier friendliness
+  const rank = (name: string): number => {
+    if (name === 'gemini-3.5-flash-lite') return 100;
+    if (name === 'gemini-3.8-flash') return 95;
+    if (name === 'gemini-2.5-flash-lite') return 92;
+    if (name === 'gemini-2.5-flash') return 88;
+    if (name === 'gemini-2.0-flash') return 80;
+    if (/flash-lite/i.test(name)) return 75;
+    if (/flash/i.test(name) && !/preview|exp/i.test(name)) return 70;
+    if (/flash/i.test(name)) return 60;
+    if (/pro/i.test(name) && !/preview|exp/i.test(name)) return 50;
+    return 10;
+  };
+
+  return Array.from(new Set(valid)).sort((a, b) => rank(b) - rank(a));
+}
+
+async function callGeminiOnce(
   provider: AIProviderConfig,
+  modelName: string,
   systemPrompt: string,
   history: ChatMessage[],
   userPrompt: string
-): Promise<string> {
+): Promise<{ ok: true; text: string } | { ok: false; status: number; errText: string }> {
   const url = `${provider.baseUrl.replace(/\/$/, '')}/models/${encodeURIComponent(
-    provider.model
+    modelName
   )}:generateContent?key=${encodeURIComponent(provider.apiKey.trim())}`;
 
   const contents = [
@@ -115,14 +152,42 @@ async function callGemini(
 
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
-    throw new Error(`Gemini HTTP ${res.status}: ${errText.slice(0, 220) || res.statusText}`);
+    return { ok: false, status: res.status, errText: errText.slice(0, 260) || res.statusText };
   }
   const data = (await res.json()) as {
     candidates?: { content?: { parts?: { text?: string }[] } }[];
   };
   const out = data.candidates?.[0]?.content?.parts?.[0]?.text;
   if (!out) throw new Error('Gemini returned an empty response.');
-  return out.trim();
+  return { ok: true, text: out.trim() };
+}
+
+async function callGemini(
+  provider: AIProviderConfig,
+  systemPrompt: string,
+  history: ChatMessage[],
+  userPrompt: string
+): Promise<{ text: string; usedModel: string }> {
+  const first = await callGeminiOnce(provider, provider.model.trim(), systemPrompt, history, userPrompt);
+  if (first.ok) {
+    return { text: first.text, usedModel: provider.model.trim() };
+  }
+
+  // Self-heal HTTP 404 (retired/invalid model name) by discovering active models automatically
+  if (first.status === 404) {
+    const candidates = await listAvailableGeminiModels(provider).catch(() => []);
+    for (const alt of candidates.slice(0, 4)) {
+      if (alt === provider.model.trim()) continue;
+      const retry = await callGeminiOnce(provider, alt, systemPrompt, history, userPrompt);
+      if (retry.ok) {
+        return { text: retry.text, usedModel: alt };
+      }
+    }
+    const hint = candidates.length > 0 ? ` Available models: ${candidates.slice(0, 5).join(', ')}` : '';
+    throw new Error(`Gemini model "${provider.model}" not found (404).${hint}`);
+  }
+
+  throw new Error(`Gemini HTTP ${first.status}: ${first.errText}`);
 }
 
 async function callOpenAICompatible(
@@ -176,7 +241,9 @@ async function callOpenAICompatible(
   return out.trim();
 }
 
-export async function testProviderConnection(provider: AIProviderConfig): Promise<{ ok: boolean; message: string }> {
+export async function testProviderConnection(
+  provider: AIProviderConfig
+): Promise<{ ok: boolean; message: string; detectedModel?: string }> {
   try {
     if (provider.id !== 'ollama' && !provider.apiKey.trim()) {
       return { ok: false, message: 'Please enter an API key first (or choose Ollama for local zero-key AI).' };
@@ -184,10 +251,18 @@ export async function testProviderConnection(provider: AIProviderConfig): Promis
     if (!provider.baseUrl.trim() || !provider.model.trim()) {
       return { ok: false, message: 'Base URL and model name are required.' };
     }
-    const reply =
-      provider.id === 'gemini'
-        ? await callGemini(provider, 'Reply concisely with OK.', [], 'Say OK.')
-        : await callOpenAICompatible(provider, 'Reply concisely with OK.', [], 'Say OK.');
+    if (provider.id === 'gemini') {
+      const res = await callGemini(provider, 'Reply concisely with OK.', [], 'Say OK.');
+      const switched = res.usedModel !== provider.model.trim();
+      return {
+        ok: true,
+        detectedModel: res.usedModel,
+        message: switched
+          ? `Connected! Auto-switched to "${res.usedModel}" (replied: "${res.text.slice(0, 40)}")`
+          : `Connected with "${res.usedModel}"! Replied: "${res.text.slice(0, 60)}"`,
+      };
+    }
+    const reply = await callOpenAICompatible(provider, 'Reply concisely with OK.', [], 'Say OK.');
     return { ok: true, message: `Connected! Model replied: "${reply.slice(0, 80)}"` };
   } catch (err) {
     return {
@@ -439,13 +514,18 @@ export async function generateAgentReply(req: AgentReplyRequest): Promise<AgentR
     : userMessage;
 
   try {
-    const text =
-      provider.id === 'gemini'
-        ? await callGemini(provider, fullSystemPrompt, history, fullUserMessage)
-        : await callOpenAICompatible(provider, fullSystemPrompt, history, fullUserMessage);
+    let text: string;
+    let modelUsed = provider.model;
+    if (provider.id === 'gemini') {
+      const res = await callGemini(provider, fullSystemPrompt, history, fullUserMessage);
+      text = res.text;
+      modelUsed = res.usedModel;
+    } else {
+      text = await callOpenAICompatible(provider, fullSystemPrompt, history, fullUserMessage);
+    }
     return {
       source: 'real_ai',
-      providerLabel: `${provider.label} · ${provider.model}`,
+      providerLabel: `${provider.label} · ${modelUsed}`,
       text,
     };
   } catch (err) {

@@ -28,3 +28,4 @@ android-apk/build/
 android-apk/assets/
 *.apk
 *.keystore
+!public/downloads/*.apk

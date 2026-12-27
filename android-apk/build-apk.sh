@@ -20,6 +20,7 @@ rm -rf "${WORK_DIR}"
 mkdir -p "${WORK_DIR}/gen" "${WORK_DIR}/classes" "${WORK_DIR}/dex" "${WORK_DIR}/compiled_res" "${SCRIPT_DIR}/assets/www"
 rm -rf "${SCRIPT_DIR}/assets/www/"*
 cp -r "${ROOT_DIR}/dist/"* "${SCRIPT_DIR}/assets/www/"
+rm -rf "${SCRIPT_DIR}/assets/www/downloads"
 
 python3 - "${ROOT_DIR}/public/icon-512.png" "${SCRIPT_DIR}/res" <<'PY'
 import os, sys

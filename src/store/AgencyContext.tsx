@@ -4,6 +4,7 @@ import { DEFAULT_SETTINGS, buildDemoSeed, createEmptyStageStatus } from '../data
 import { generateAgentReply, getActiveProvider } from '../services/aiProvider';
 import {
   clearAllAgencyData,
+  clearStore,
   deleteOne,
   exportFullBackup,
   getAll,
@@ -50,6 +51,7 @@ import type {
   TaskItem,
   TaskPriority,
   TaskStatus,
+  WarRoomMessage,
 } from '../types/agency';
 
 export interface ToastMessage {
@@ -78,6 +80,7 @@ interface AgencyContextValue {
   projects: ReelProject[];
   tasks: TaskItem[];
   messages: ChatMessage[];
+  warRoomMessages: WarRoomMessage[];
   complaints: ComplaintItem[];
   notifications: NotificationItem[];
   approvals: ApprovalItem[];
@@ -110,6 +113,15 @@ interface AgencyContextValue {
     isVoiceTranscript?: boolean;
   }) => Promise<ChatMessage | null>;
   clearAgentChat: (agentId: AgentId) => Promise<void>;
+  sendWarRoomMessage: (opts: {
+    text: string;
+    targetAgentIds: AgentId[];
+    projectId?: string | null;
+    isVoiceTranscript?: boolean;
+    onProgress?: (agentId: AgentId, index: number, total: number) => void;
+    shouldStop?: () => boolean;
+  }) => Promise<WarRoomMessage[]>;
+  clearWarRoom: () => Promise<void>;
 
   // Projects & Pipeline Actions
   createReelProject: (input: CreateProjectInput) => Promise<ReelProject>;
@@ -210,6 +222,7 @@ export const AgencyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [projects, setProjects] = useState<ReelProject[]>([]);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [warRoomMessages, setWarRoomMessages] = useState<WarRoomMessage[]>([]);
   const [complaints, setComplaints] = useState<ComplaintItem[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [approvals, setApprovals] = useState<ApprovalItem[]>([]);
@@ -268,6 +281,7 @@ export const AgencyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         storedProjects,
         storedTasks,
         storedMessages,
+        storedWarRoom,
         storedComplaints,
         storedNotifications,
         storedApprovals,
@@ -280,6 +294,7 @@ export const AgencyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         getAll<ReelProject>('projects'),
         getAll<TaskItem>('tasks'),
         getAll<ChatMessage>('messages'),
+        getAll<WarRoomMessage>('war_room'),
         getAll<ComplaintItem>('complaints'),
         getAll<NotificationItem>('notifications'),
         getAll<ApprovalItem>('approvals'),
@@ -312,6 +327,7 @@ export const AgencyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setProjects(storedProjects.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
       setTasks(storedTasks.sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
       setMessages(storedMessages.sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
+      setWarRoomMessages(storedWarRoom.sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
       setComplaints(storedComplaints.sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
       setNotifications(storedNotifications.sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
       setApprovals(storedApprovals.sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
@@ -1457,6 +1473,136 @@ export const AgencyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [messages, toast]
   );
 
+  const sendWarRoomMessage = useCallback(
+    async (opts: {
+      text: string;
+      targetAgentIds: AgentId[];
+      projectId?: string | null;
+      isVoiceTranscript?: boolean;
+      onProgress?: (agentId: AgentId, index: number, total: number) => void;
+      shouldStop?: () => boolean;
+    }): Promise<WarRoomMessage[]> => {
+      const trimmed = opts.text.trim();
+      if (!trimmed) return [];
+
+      // Support @mentions in text (e.g. @Strategist, @Editor, @Manager, @Researcher)
+      const lower = trimmed.toLowerCase();
+      const mentioned = agents
+        .filter((a) => {
+          if (!a.enabled) return false;
+          const shortName = a.name.toLowerCase().replace(/\s+/g, '');
+          const firstWord = a.name.toLowerCase().split(' ')[0];
+          return (
+            lower.includes(`@${a.id}`) ||
+            lower.includes(`@${shortName}`) ||
+            (firstWord.length >= 4 && lower.includes(`@${firstWord}`)) ||
+            (a.id === 'manager' && lower.includes('@manager')) ||
+            (a.id === 'strategist' && lower.includes('@strategist')) ||
+            (a.id === 'inspector' && lower.includes('@inspector')) ||
+            (a.id === 'planner' && lower.includes('@planner')) ||
+            (a.id === 'auditor' && lower.includes('@auditor')) ||
+            (a.id === 'publisher' && lower.includes('@publish'))
+          );
+        })
+        .map((a) => a.id);
+
+      const finalTargets = (mentioned.length > 0 ? mentioned : opts.targetAgentIds).filter((id) =>
+        agents.some((a) => a.id === id && a.enabled)
+      );
+
+      if (finalTargets.length === 0) {
+        toast('Select at least one enabled agent in the War Room.', 'warning');
+        return [];
+      }
+
+      const project = opts.projectId ? projects.find((p) => p.id === opts.projectId) ?? null : projects[0] ?? null;
+
+      const ownerMsg: WarRoomMessage = {
+        id: makeId('wrm'),
+        sender: 'owner',
+        text: trimmed,
+        source: 'owner',
+        projectId: project?.id ?? null,
+        targetAgentIds: finalTargets,
+        isVoiceTranscript: opts.isVoiceTranscript,
+        createdAt: new Date().toISOString(),
+      };
+      setWarRoomMessages((prev) => [...prev, ownerMsg]);
+      await putOne('war_room', ownerMsg);
+
+      const replies: WarRoomMessage[] = [];
+      const priorRoomContext = warRoomMessages.slice(-8);
+
+      for (let i = 0; i < finalTargets.length; i++) {
+        if (opts.shouldStop?.()) break;
+        const targetId = finalTargets[i];
+        const agent = agents.find((a) => a.id === targetId);
+        if (!agent) continue;
+
+        opts.onProgress?.(targetId, i + 1, finalTargets.length);
+
+        const roomHistoryAsChat: ChatMessage[] = [
+          ...priorRoomContext.map((wm) => ({
+            id: wm.id,
+            agentId: targetId,
+            sender: wm.sender,
+            text:
+              wm.sender === 'agent' && wm.agentId
+                ? `[${agents.find((x) => x.id === wm.agentId)?.name ?? wm.agentId}]: ${wm.text}`
+                : wm.text,
+            source: wm.source,
+            createdAt: wm.createdAt,
+          })),
+          ...replies.map((rm) => ({
+            id: rm.id,
+            agentId: targetId,
+            sender: 'agent' as const,
+            text: `[${agents.find((x) => x.id === rm.agentId)?.name ?? rm.agentId}]: ${rm.text}`,
+            source: rm.source,
+            createdAt: rm.createdAt,
+          })),
+        ];
+
+        const res = await generateAgentReply({
+          agent,
+          userMessage: `[GROUP WAR ROOM — reply concisely from your specific role perspective]\n${trimmed}`,
+          history: roomHistoryAsChat,
+          settings,
+          project,
+          allTasks: tasks,
+          allProjects: projects,
+          growthEntries,
+        });
+
+        const replyMsg: WarRoomMessage = {
+          id: makeId('wrm'),
+          sender: 'agent',
+          agentId: targetId,
+          text: res.text,
+          source: res.source,
+          providerLabel: res.providerLabel,
+          projectId: project?.id ?? null,
+          createdAt: new Date().toISOString(),
+        };
+        replies.push(replyMsg);
+        setWarRoomMessages((prev) => [...prev, replyMsg]);
+        await putOne('war_room', replyMsg);
+      }
+
+      if (replies.length > 0) {
+        await logActivity('manager', 'War Room broadcast', `${replies.length} agent(s) replied to "${trimmed.slice(0, 60)}"`, project?.id ?? null);
+      }
+      return replies;
+    },
+    [agents, projects, warRoomMessages, settings, tasks, growthEntries, toast, logActivity]
+  );
+
+  const clearWarRoom = useCallback(async () => {
+    await clearStore('war_room');
+    setWarRoomMessages([]);
+    toast('Team War Room history cleared.', 'info');
+  }, [toast]);
+
   const markNotificationRead = useCallback(async (id: string) => {
     setNotifications((prev) =>
       prev.map((n) => {
@@ -1508,6 +1654,7 @@ export const AgencyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setProjects([]);
     setTasks([]);
     setMessages([]);
+    setWarRoomMessages([]);
     setComplaints([]);
     setNotifications([]);
     setApprovals([]);
@@ -1547,6 +1694,7 @@ export const AgencyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     projects,
     tasks,
     messages,
+    warRoomMessages,
     complaints,
     notifications,
     approvals,
@@ -1563,6 +1711,8 @@ export const AgencyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     updateAgentConfig,
     sendChatMessage,
     clearAgentChat,
+    sendWarRoomMessage,
+    clearWarRoom,
     createReelProject,
     updateProject,
     deleteProject,

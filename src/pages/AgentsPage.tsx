@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { MessageSquare, Search, UserCheck } from 'lucide-react';
+import { MessageSquare, Search, UserCheck, Users } from 'lucide-react';
 import { useAgency } from '../store/AgencyContext';
 import { AgentIcon } from '../components/Icons';
 
@@ -30,9 +30,12 @@ export const AgentsPage: React.FC = () => {
         <div>
           <h1>AI Agent Team</h1>
           <p className="page-subtitle">
-            Tap any agent to chat directly by text or voice, inspect memory, or assign tasks.
+            Tap any agent to chat directly, or open Team War Room to talk with everyone together.
           </p>
         </div>
+        <button className="btn btn-primary" onClick={() => navigate({ name: 'war_room' })}>
+          <Users size={16} /> Team War Room
+        </button>
       </div>
 
       <div className="row" style={{ position: 'relative' }}>

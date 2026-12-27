@@ -10,16 +10,18 @@ import type {
   NotificationItem,
   ReelProject,
   TaskItem,
+  WarRoomMessage,
 } from '../types/agency';
 
 const DB_NAME = 'piyush_ai_agency_v1';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 export type StoreName =
   | 'agents'
   | 'projects'
   | 'tasks'
   | 'messages'
+  | 'war_room'
   | 'complaints'
   | 'notifications'
   | 'approvals'
@@ -33,6 +35,7 @@ const STORES: StoreName[] = [
   'projects',
   'tasks',
   'messages',
+  'war_room',
   'complaints',
   'notifications',
   'approvals',
@@ -146,6 +149,7 @@ export interface AgencySnapshot {
   projects: ReelProject[];
   tasks: TaskItem[];
   messages: ChatMessage[];
+  warRoom?: WarRoomMessage[];
   complaints: ComplaintItem[];
   notifications: NotificationItem[];
   approvals: ApprovalItem[];
@@ -171,13 +175,14 @@ async function dataUrlToBlob(dataUrl: string, fallbackMime: string): Promise<Blo
 }
 
 export async function exportFullBackup(includeMediaBlobs = false): Promise<AgencySnapshot> {
-  const [metaSettings, agents, projects, tasks, messages, complaints, notifications, approvals, growth, activities, assets] =
+  const [metaSettings, agents, projects, tasks, messages, warRoom, complaints, notifications, approvals, growth, activities, assets] =
     await Promise.all([
       getById<{ id: string; value: AgencySettings }>('meta', 'settings'),
       getAll<AgentConfig>('agents'),
       getAll<ReelProject>('projects'),
       getAll<TaskItem>('tasks'),
       getAll<ChatMessage>('messages'),
+      getAll<WarRoomMessage>('war_room'),
       getAll<ComplaintItem>('complaints'),
       getAll<NotificationItem>('notifications'),
       getAll<ApprovalItem>('approvals'),
@@ -216,6 +221,7 @@ export async function exportFullBackup(includeMediaBlobs = false): Promise<Agenc
     projects,
     tasks,
     messages,
+    warRoom,
     complaints,
     notifications,
     approvals,
@@ -237,6 +243,7 @@ export async function importFullBackup(snapshot: AgencySnapshot): Promise<{ rest
     putMany('projects', snapshot.projects ?? []),
     putMany('tasks', snapshot.tasks ?? []),
     putMany('messages', snapshot.messages ?? []),
+    putMany('war_room', snapshot.warRoom ?? []),
     putMany('complaints', snapshot.complaints ?? []),
     putMany('notifications', snapshot.notifications ?? []),
     putMany('approvals', snapshot.approvals ?? []),

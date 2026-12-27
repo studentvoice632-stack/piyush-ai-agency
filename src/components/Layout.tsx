@@ -26,6 +26,7 @@ const ROUTE_TITLES: Record<RouteName, string> = {
   agents: 'AI Agent Team',
   agent_profile: 'Agent Profile',
   agent_chat: 'Agent Chat',
+  war_room: 'Team War Room',
   projects: 'Projects',
   project_detail: 'Project Workspace',
   inbox: 'Reel Inbox',
@@ -56,18 +57,19 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
   const openTasksCount = tasks.filter((t) => t.status !== 'Completed').length;
   const openComplaintsCount = complaints.filter((c) => c.status !== 'resolved' && c.status !== 'dismissed').length;
-  const isChatMode = route.name === 'agent_chat';
-  const showBack = ['agent_profile', 'agent_chat', 'project_detail', 'notifications', 'tasks', 'complaints', 'assets', 'studio', 'editor', 'approvals', 'publishing', 'growth'].includes(route.name);
+  const isChatMode = route.name === 'agent_chat' || route.name === 'war_room';
+  const showBack = ['agent_profile', 'agent_chat', 'war_room', 'project_detail', 'notifications', 'tasks', 'complaints', 'assets', 'studio', 'editor', 'approvals', 'publishing', 'growth'].includes(route.name);
 
   const activeAgent = route.agentId ? agents.find((a) => a.id === route.agentId) : null;
-  const headerTitle = isChatMode && activeAgent ? activeAgent.name : ROUTE_TITLES[route.name];
-  const headerSubtitle = isChatMode && activeAgent ? `${activeAgent.code} · ${activeAgent.role}` : settings.agencyName;
+  const headerTitle = route.name === 'agent_chat' && activeAgent ? activeAgent.name : ROUTE_TITLES[route.name];
+  const headerSubtitle = route.name === 'agent_chat' && activeAgent ? `${activeAgent.code} · ${activeAgent.role}` : route.name === 'war_room' ? 'Group Chat with All Agents' : settings.agencyName;
 
   const sidebarNav = [
     {
       label: 'Agency',
       items: [
         { name: 'dashboard' as RouteName, label: 'Dashboard', icon: Home },
+        { name: 'war_room' as RouteName, label: 'Team War Room', icon: Users },
         { name: 'inbox' as RouteName, label: 'Reel Inbox', icon: Inbox },
         { name: 'agents' as RouteName, label: 'Agent Team (13)', icon: Users },
         { name: 'projects' as RouteName, label: 'Projects', icon: FolderKanban },

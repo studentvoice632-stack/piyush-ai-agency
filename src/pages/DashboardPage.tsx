@@ -127,12 +127,20 @@ export const DashboardPage: React.FC = () => {
               </p>
             </div>
           </div>
-          <button
-            className="btn btn-sm btn-secondary"
-            onClick={() => navigate({ name: 'agent_chat', agentId: 'manager' })}
-          >
-            Open Chat
-          </button>
+          <div className="row-wrap">
+            <button
+              className="btn btn-sm btn-primary"
+              onClick={() => navigate({ name: 'war_room' })}
+            >
+              Team War Room
+            </button>
+            <button
+              className="btn btn-sm btn-secondary"
+              onClick={() => navigate({ name: 'agent_chat', agentId: 'manager' })}
+            >
+              Manager Chat
+            </button>
+          </div>
         </div>
 
         <form className="quick-bar" onSubmit={handleQuickChat}>

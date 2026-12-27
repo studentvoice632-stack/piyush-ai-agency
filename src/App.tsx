@@ -7,6 +7,7 @@ import { DashboardPage } from './pages/DashboardPage';
 import { AgentsPage } from './pages/AgentsPage';
 import { AgentProfilePage } from './pages/AgentProfilePage';
 import { AgentChatPage } from './pages/AgentChatPage';
+import { WarRoomPage } from './pages/WarRoomPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { ProjectDetailPage } from './pages/ProjectDetailPage';
 import { ReelInboxPage } from './pages/ReelInboxPage';
@@ -52,6 +53,7 @@ const AgencyRouter: React.FC = () => {
       case 'agents': return <AgentsPage />;
       case 'agent_profile': return <AgentProfilePage />;
       case 'agent_chat': return <AgentChatPage />;
+      case 'war_room': return <WarRoomPage />;
       case 'projects': return <ProjectsPage />;
       case 'project_detail': return <ProjectDetailPage />;
       case 'inbox': return <ReelInboxPage />;

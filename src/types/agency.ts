@@ -7,6 +7,7 @@ export type RouteName =
   | 'agents'
   | 'agent_profile'
   | 'agent_chat'
+  | 'war_room'
   | 'projects'
   | 'project_detail'
   | 'inbox'
@@ -143,6 +144,19 @@ export interface ChatMessage {
   createdAt: string;
   isVoiceTranscript?: boolean;
   providerLabel?: string;
+}
+
+export interface WarRoomMessage {
+  id: string;
+  sender: 'owner' | 'agent' | 'system';
+  agentId?: AgentId;
+  text: string;
+  source: ResponseSource;
+  providerLabel?: string;
+  projectId?: string | null;
+  targetAgentIds?: AgentId[];
+  isVoiceTranscript?: boolean;
+  createdAt: string;
 }
 
 export type PipelineStageKey =

@@ -210,8 +210,8 @@ export function speakText(
   if (!cleaned) return false;
 
   const utterance = new SpeechSynthesisUtterance(cleaned.slice(0, 1200));
-  utterance.rate = Math.max(0.8, Math.min(1.3, options?.rate ?? 1.0));
-  utterance.pitch = Math.max(0.88, Math.min(1.14, options?.pitch ?? 1.0));
+  utterance.rate = Math.max(0.9, Math.min(1.12, options?.rate ?? 0.98));
+  utterance.pitch = 1.0;
 
   const chosen = pickVoiceForAgent(options?.voiceName, 0);
   if (chosen) utterance.voice = chosen;

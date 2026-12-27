@@ -248,6 +248,10 @@ export const AgencyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const toastTimers = useRef<Record<string, number>>({});
+  const projectsRef = useRef<ReelProject[]>(projects);
+  useEffect(() => {
+    projectsRef.current = projects;
+  }, [projects]);
 
   const toast = useCallback((text: string, kind: ToastMessage['kind'] = 'info') => {
     const id = makeId('tst');
@@ -567,15 +571,16 @@ export const AgencyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const updateProject = useCallback(async (projectId: string, updater: (p: ReelProject) => ReelProject) => {
-    setProjects((prev) => {
-      const next = prev.map((p) => {
+    const nextList = projectsRef.current
+      .map((p) => {
         if (p.id !== projectId) return p;
         const updated = { ...updater(p), updatedAt: new Date().toISOString() };
         putOne('projects', updated).catch(console.error);
         return updated;
-      });
-      return next.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-    });
+      })
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    projectsRef.current = nextList;
+    setProjects(nextList);
   }, []);
 
   const deleteProject = useCallback(
@@ -993,7 +998,8 @@ export const AgencyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         updatedAt: new Date().toISOString(),
       };
 
-      setProjects((prev) => [project, ...prev]);
+      projectsRef.current = [project, ...projectsRef.current];
+      setProjects(projectsRef.current);
       await putOne('projects', project);
 
       // Start Researcher workflow automatically
@@ -1017,7 +1023,7 @@ export const AgencyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const runStageAction = useCallback(
     async (projectId: string, stage: PipelineStageKey) => {
-      const project = projects.find((p) => p.id === projectId);
+      const project = projectsRef.current.find((p) => p.id === projectId);
       if (!project) return;
       const source: ResponseSource =
         settings.operatingMode === 'real_ai' && getActiveProvider(settings)
@@ -1418,7 +1424,7 @@ export const AgencyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const generateSceneAIImage = useCallback(
     async (projectId: string, sceneId: string): Promise<MediaAsset | null> => {
-      const proj = projects.find((p) => p.id === projectId);
+      const proj = projectsRef.current.find((p) => p.id === projectId);
       const scn = proj?.scenes.find((s) => s.id === sceneId);
       if (!proj || !scn) return null;
       try {
@@ -1451,7 +1457,7 @@ export const AgencyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const generateSceneStudioSlide = useCallback(
     async (projectId: string, sceneId: string): Promise<MediaAsset | null> => {
-      const proj = projects.find((p) => p.id === projectId);
+      const proj = projectsRef.current.find((p) => p.id === projectId);
       const scn = proj?.scenes.find((s) => s.id === sceneId);
       if (!proj || !scn) return null;
       try {
@@ -1490,7 +1496,7 @@ export const AgencyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const generateAllMissingSlides = useCallback(
     async (projectId: string): Promise<number> => {
-      const proj = projects.find((p) => p.id === projectId);
+      const proj = projectsRef.current.find((p) => p.id === projectId);
       if (!proj) return 0;
       const missing = proj.scenes.filter((s) => !s.mediaAssetId);
       let created = 0;
@@ -1508,7 +1514,7 @@ export const AgencyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const generateProjectCoverArt = useCallback(
     async (projectId: string, mode: 'studio' | 'ai'): Promise<MediaAsset | null> => {
-      const proj = projects.find((p) => p.id === projectId);
+      const proj = projectsRef.current.find((p) => p.id === projectId);
       if (!proj) return null;
       try {
         let blob: Blob;
@@ -1570,13 +1576,56 @@ export const AgencyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       onStep?.('Agent 06 · Creator 2 rendering real 1080×1920 Studio Slides...');
       await generateAllMissingSlides(projectId);
-      onStep?.('Agent 10 · Thumbnail Artist creating 4:5 safe Reel Cover PNG...');
+      onStep?.('10. Thumbnail Artist — 4:5 safe Reel Cover PNG ban rahi hai...');
       await generateProjectCoverArt(projectId, 'studio');
+      onStep?.('11. Publishing Manager — Caption & Hashtags ready ho rahe hain...');
+      const latestProj = projectsRef.current.find((p) => p.id === projectId);
+      if (latestProj) {
+        const isReal = settings.operatingMode === 'real_ai' && !!getActiveProvider(settings);
+        if (isReal) {
+          try {
+            const kit = await runRealPublishingStage({ settings, agents, project: latestProj, tasks, projects, growthEntries });
+            await updateProject(projectId, (p) => ({
+              ...p,
+              publishing: {
+                ...p.publishing,
+                openingText: kit.openingText,
+                caption: kit.caption,
+                hashtags: kit.hashtags,
+                keywords: kit.keywords,
+                altText: kit.altText,
+                coverPrompt: kit.coverPrompt,
+                status: 'ready',
+              },
+              stageStatus: { ...p.stageStatus, publishing: 'under_review' },
+            }));
+          } catch {
+            // keep existing draft if publishing API fails
+          }
+        } else {
+          await updateProject(projectId, (p) => ({
+            ...p,
+            publishing: {
+              ...p.publishing,
+              openingText: p.publishing.openingText || `${p.title} — yeh miss mat karna!`,
+              caption:
+                p.publishing.caption ||
+                `${p.title}\n\nIs Reel mein poora practical breakdown hai — save karke rakh lo taaki baad mein kaam aaye.`,
+              hashtags:
+                p.publishing.hashtags.length > 2
+                  ? p.publishing.hashtags
+                  : ['#ContentCreatorIndia', '#InstagramReels', '#PiyushAIAgency', '#CreatorTips', '#ReelsIndia'],
+              status: 'ready',
+            },
+            stageStatus: { ...p.stageStatus, publishing: 'under_review' },
+          }));
+        }
+      }
       await logActivity('manager', 'Completed Full Auto-Pipeline', projectId, projectId);
-      toast('Full Team Pipeline complete! Record your voice clips in Voice Studio, then render in Editor.', 'success');
+      toast('Pipe Complete! Neeche END POINT mein poora output ready hai.', 'success');
       onStep?.('');
     },
-    [runStageAction, generateAllMissingSlides, generateProjectCoverArt, logActivity, toast]
+    [runStageAction, generateAllMissingSlides, generateProjectCoverArt, logActivity, toast, projects, settings, agents, tasks, growthEntries, updateProject]
   );
 
   const sendChatMessage = useCallback(

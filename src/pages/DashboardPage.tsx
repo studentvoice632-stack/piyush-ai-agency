@@ -1,323 +1,506 @@
 import React, { useState } from 'react';
 import {
-  Activity,
-  AlertTriangle,
-  ArrowRight,
-  Bell,
-  CheckSquare,
-  Crown,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Cpu,
   Film,
   Mic,
-  Plus,
+  PhoneCall,
+  Rocket,
   Send,
-  ShieldAlert,
-  TrendingUp,
+  Users,
 } from 'lucide-react';
 import { useAgency } from '../store/AgencyContext';
 import { ModeBanner } from '../components/ModeBanner';
-import { AgentIcon } from '../components/Icons';
+import { AssetPreview } from '../components/AssetPreview';
+import { TeamCallOverlay } from '../components/TeamCallOverlay';
+import { RealAISetupModal } from '../components/RealAISetupModal';
+import { getActiveProvider } from '../services/aiProvider';
 import { getProjectCompletionPct } from '../services/workflowEngine';
+import type { PipelineStageKey } from '../types/agency';
+
+interface PipeCardSpec {
+  num: string;
+  key: PipelineStageKey;
+  agentName: string;
+  roleLabel: string;
+}
+
+const PIPE_CARDS: PipeCardSpec[] = [
+  { num: '01', key: 'research', agentName: 'Researcher', roleLabel: 'Topic & Hook Analysis' },
+  { num: '02', key: 'script', agentName: 'Content Strategist', roleLabel: 'Reel Script & Hook' },
+  { num: '03', key: 'quality_check', agentName: 'Quality Inspector', roleLabel: 'Script Quality Check' },
+  { num: '04', key: 'blueprint', agentName: 'Video Planner', roleLabel: 'Scene-by-Scene Plan' },
+  { num: '05', key: 'prompts', agentName: 'Creator 1', roleLabel: 'Visual Direction & Prompts' },
+  { num: '06', key: 'assets', agentName: 'Creator 2', roleLabel: 'Real 1080×1920 Visual Files' },
+  { num: '07', key: 'voice', agentName: 'Voice Coordinator', roleLabel: 'Aapki Voice Recordings' },
+  { num: '08', key: 'editing', agentName: 'Video Editor', roleLabel: '9:16 Video & Captions' },
+  { num: '09', key: 'final_audit', agentName: 'Final Auditor', roleLabel: 'Strict Quality Gate' },
+  { num: '10', key: 'thumbnail', agentName: 'Thumbnail Artist', roleLabel: 'Reel Cover Image' },
+  { num: '11', key: 'publishing', agentName: 'Publishing Manager', roleLabel: 'Caption, Hashtags & Checklist' },
+];
 
 export const DashboardPage: React.FC = () => {
   const {
     settings,
     agents,
     projects,
+    assets,
     tasks,
-    approvals,
-    notifications,
-    activities,
-    complaints,
+    createReelProject,
+    runFullAutoPipeline,
+    runStageAction,
     navigate,
-    sendChatMessage,
+    toast,
   } = useAgency();
 
-  const [quickMsg, setQuickMsg] = useState('');
-  const [sending, setSending] = useState(false);
+  const [topic, setTopic] = useState('');
+  const [refNotes, setRefNotes] = useState('');
+  const [refUrl, setRefUrl] = useState('');
+  const [showMoreInput, setShowMoreInput] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [liveStepLabel, setLiveStepLabel] = useState('');
+  const [expandedStage, setExpandedStage] = useState<PipelineStageKey | null>('script');
+  const [selectedProjectId, setSelectedProjectId] = useState<string>('');
+  const [callOpen, setCallOpen] = useState(false);
+  const [aiSetupOpen, setAiSetupOpen] = useState(false);
 
-  const onlineAgents = agents.filter((a) => a.enabled && a.status !== 'disabled').length;
-  const activeProjects = projects.filter((p) => p.status !== 'completed').length;
-  const completedProjects = projects.filter((p) => p.status === 'completed').length;
-  const pendingTasks = tasks.filter((t) => t.status !== 'Completed').length;
-  const pendingApprovals = approvals.filter((a) => a.status === 'pending').length;
-  const openComplaints = complaints.filter((c) => c.status !== 'resolved' && c.status !== 'dismissed').length;
+  const isRealAI = settings.operatingMode === 'real_ai' && !!getActiveProvider(settings);
+  const activeProject = projects.find((p) => p.id === selectedProjectId) ?? projects[0] ?? null;
+  const pct = activeProject ? getProjectCompletionPct(activeProject) : 0;
+  const openTasksCount = tasks.filter((t) => t.status !== 'Completed').length;
 
-  const recentActivities = activities.slice(0, 6);
-  const latestNotifications = notifications.slice(0, 4);
-
-  const handleQuickChat = async (e: React.FormEvent) => {
+  const handleStartPipe = async (e: React.FormEvent) => {
     e.preventDefault();
-    const txt = quickMsg.trim();
-    if (!txt) return;
-    setSending(true);
-    setQuickMsg('');
-    await sendChatMessage({
-      agentId: 'manager',
-      text: txt,
-      projectId: projects[0]?.id ?? null,
-    });
-    setSending(false);
-    navigate({ name: 'agent_chat', agentId: 'manager' });
+    const clean = topic.trim();
+    if (!clean) {
+      toast('Pehle bataiye aaj kis topic par Reel banana hai!', 'warning');
+      return;
+    }
+    setRunning(true);
+    setLiveStepLabel('Project ban raha hai aur team ko kaam diya ja raha hai...');
+    try {
+      const proj = await createReelProject({
+        title: clean,
+        goal: 'High retention & practical value',
+        niche: settings.defaultNiche,
+        referenceUrl: refUrl.trim(),
+        referenceNotes: refNotes.trim(),
+      });
+      setSelectedProjectId(proj.id);
+      setTopic('');
+      setRefNotes('');
+      setRefUrl('');
+      setShowMoreInput(false);
+      await runFullAutoPipeline(proj.id, (lbl) => setLiveStepLabel(lbl));
+    } finally {
+      setRunning(false);
+      setLiveStepLabel('');
+    }
   };
 
-  return (
-    <div className="stack gap-5 fade-in">
-      <ModeBanner />
+  const statusMeta = (st: string) => {
+    if (st === 'approved') return { label: 'DONE', cls: 'badge-success', border: 'rgba(34,197,94,0.38)' };
+    if (st === 'in_progress') return { label: 'RUNNING', cls: 'badge-warning', border: 'rgba(230,169,60,0.45)' };
+    if (st === 'revision_required' || st === 'blocked') return { label: 'NEEDS FIX', cls: 'badge-danger', border: 'rgba(239,68,68,0.4)' };
+    if (st === 'under_review') return { label: 'READY', cls: 'badge-info', border: 'rgba(56,189,248,0.38)' };
+    return { label: 'WAITING', cls: 'badge-neutral', border: 'var(--border-subtle)' };
+  };
 
-      <div className="page-header" style={{ marginBottom: 4 }}>
-        <div>
-          <h1>Command Center</h1>
-          <p className="page-subtitle">
-            Welcome back, {settings.ownerName}. {onlineAgents} of {agents.length} agents standing by.
-          </p>
+  const renderStageDetails = (key: PipelineStageKey) => {
+    if (!activeProject) return null;
+
+    if (key === 'research') {
+      return (
+        <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0 }}>
+          {activeProject.researchReport || 'Abhi research report nahi bani hai. Upar "Run Again" dabao.'}
+        </pre>
+      );
+    }
+
+    if (key === 'script') {
+      const sv = activeProject.scriptVersions[activeProject.scriptVersions.length - 1];
+      if (!sv) return <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Abhi script draft nahi bana.</p>;
+      return (
+        <div className="stack gap-2" style={{ fontSize: '0.82rem' }}>
+          <div><strong style={{ color: 'var(--accent)' }}>Hook:</strong> {sv.hook}</div>
+          <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', color: 'var(--text-secondary)', background: 'var(--bg-base)', padding: 10, borderRadius: 8, margin: 0 }}>
+            {sv.body}
+          </pre>
+          <div><strong style={{ color: 'var(--success)' }}>CTA:</strong> {sv.cta}</div>
         </div>
-        <button className="btn btn-primary" onClick={() => navigate({ name: 'inbox' })}>
-          <Plus size={17} />
-          New Reel Project
-        </button>
-      </div>
+      );
+    }
 
-      {/* 6 Required KPI Cards */}
-      <section className="kpi-grid" aria-label="Agency summary metrics">
-        <button className="kpi-card" onClick={() => navigate({ name: 'agents' })}>
-          <span className="kpi-label">Total Agents</span>
-          <span className="kpi-value">{agents.length}</span>
-          <span className="kpi-meta">1 Manager · 12 Pros</span>
-        </button>
-        <button className="kpi-card" onClick={() => navigate({ name: 'agents' })}>
-          <span className="kpi-label">Online Agents</span>
-          <span className="kpi-value" style={{ color: 'var(--success)' }}>{onlineAgents}</span>
-          <span className="kpi-meta">Enabled & ready</span>
-        </button>
-        <button className="kpi-card" onClick={() => navigate({ name: 'projects' })}>
-          <span className="kpi-label">Active Projects</span>
-          <span className="kpi-value" style={{ color: 'var(--accent)' }}>{activeProjects}</span>
-          <span className="kpi-meta">In production</span>
-        </button>
-        <button className="kpi-card" onClick={() => navigate({ name: 'tasks' })}>
-          <span className="kpi-label">Pending Tasks</span>
-          <span className="kpi-value">{pendingTasks}</span>
-          <span className="kpi-meta">Across queue</span>
-        </button>
-        <button className="kpi-card" onClick={() => navigate({ name: 'projects' })}>
-          <span className="kpi-label">Completed</span>
-          <span className="kpi-value" style={{ color: 'var(--info)' }}>{completedProjects}</span>
-          <span className="kpi-meta">Approved reels</span>
-        </button>
-        <button className="kpi-card" onClick={() => navigate({ name: 'approvals' })}>
-          <span className="kpi-label">Need Approval</span>
-          <span className="kpi-value" style={{ color: pendingApprovals > 0 ? 'var(--warning)' : 'var(--text-primary)' }}>
-            {pendingApprovals}
-          </span>
-          <span className="kpi-meta">Owner gate</span>
-        </button>
-      </section>
-
-      {/* Quick Chat with AI Manager */}
-      <section className="card stack gap-3">
-        <div className="row-between">
-          <div className="row gap-2">
-            <div className="agent-avatar sm" style={{ borderColor: 'var(--accent-border)', background: 'var(--accent-soft)' }}>
-              <Crown size={17} color="var(--accent)" />
+    if (key === 'quality_check' || key === 'final_audit') {
+      const target = key === 'quality_check' ? 'script' : 'final_video';
+      const rep = activeProject.qualityReports.find((r) => r.targetType === target);
+      if (!rep) return <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Abhi check run nahi hua.</p>;
+      return (
+        <div className="stack gap-2" style={{ fontSize: '0.8rem' }}>
+          <strong>Verdict: {rep.status} — {rep.summary}</strong>
+          {rep.checks.map((c) => (
+            <div key={c.label} className="row gap-2">
+              <span className={`dot ${c.passed ? 'dot-success' : 'dot-danger'}`} />
+              <span><strong>{c.label}:</strong> {c.note}</span>
             </div>
-            <div>
-              <h3 style={{ fontSize: '0.94rem' }}>Quick Chat with AI Manager</h3>
-              <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                Give orders like “Show me today's pending work” or “Ask the Strategist to improve the script”
-              </p>
-            </div>
-          </div>
-          <div className="row-wrap">
-            <button
-              className="btn btn-sm btn-primary"
-              onClick={() => navigate({ name: 'war_room' })}
-            >
-              Team War Room
-            </button>
-            <button
-              className="btn btn-sm btn-secondary"
-              onClick={() => navigate({ name: 'agent_chat', agentId: 'manager' })}
-            >
-              Manager Chat
-            </button>
-          </div>
-        </div>
-
-        <form className="quick-bar" onSubmit={handleQuickChat}>
-          <input
-            className="input"
-            style={{ background: 'transparent', border: 'none', padding: '0 4px', minHeight: 36 }}
-            placeholder="Command your AI Manager..."
-            value={quickMsg}
-            onChange={(e) => setQuickMsg(e.target.value)}
-          />
-          <button type="submit" className="btn btn-primary btn-sm" disabled={sending || !quickMsg.trim()}>
-            <Send size={14} />
-            {sending ? '...' : 'Send'}
-          </button>
-        </form>
-
-        <div className="row-wrap">
-          {[
-            "Show me today's pending work",
-            'Research this Reel',
-            'Ask the Strategist to improve the script',
-            'Tell the Editor to fix the captions',
-          ].map((cmd) => (
-            <button
-              key={cmd}
-              type="button"
-              className="tab-btn"
-              style={{ fontSize: '0.72rem', padding: '5px 10px' }}
-              onClick={() => setQuickMsg(cmd)}
-            >
-              {cmd}
-            </button>
           ))}
         </div>
-      </section>
+      );
+    }
 
-      {/* Studio Quick Shortcuts */}
-      <section className="grid-3">
-        {[
-          { label: 'Recording Studio', desc: 'Record scene voiceovers on phone', icon: Mic, color: '#F472B6', route: 'studio' as const },
-          { label: 'Video Editor', desc: 'Sync scenes, SRT & WebM preview', icon: Film, color: '#60A5FA', route: 'editor' as const },
-          { label: 'Task Center', desc: `${pendingTasks} open task(s) in queue`, icon: CheckSquare, color: '#38BDF8', route: 'tasks' as const },
-          { label: 'Approvals', desc: `${pendingApprovals} waiting for Piyush`, icon: ShieldAlert, color: '#E6A93C', route: 'approvals' as const },
-          { label: 'Complaints', desc: `${openComplaints} open accountability item(s)`, icon: AlertTriangle, color: '#EF4444', route: 'complaints' as const },
-          { label: 'Growth Analytics', desc: 'Log real Instagram Reel metrics', icon: TrendingUp, color: '#22C55E', route: 'growth' as const },
-        ].map((item) => {
-          const Icon = item.icon;
-          return (
+    if (key === 'blueprint' || key === 'prompts') {
+      if (activeProject.scenes.length === 0) return <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Abhi scenes nahi bane.</p>;
+      return (
+        <div className="stack gap-2">
+          {activeProject.scenes.map((s) => (
+            <div key={s.id} style={{ background: 'var(--bg-base)', padding: 10, borderRadius: 8, fontSize: '0.78rem' }}>
+              <strong style={{ color: 'var(--accent)' }}>Scene {s.sceneNumber} ({s.durationSec}s) · {s.caption}</strong>
+              <p style={{ color: 'var(--text-secondary)', marginTop: 3 }}>
+                {key === 'blueprint' ? s.dialogue : `Prompt: ${s.imagePrompt}`}
+              </p>
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    if (key === 'assets') {
+      return (
+        <div className="grid-2">
+          {activeProject.scenes.map((s) => {
+            const media = assets.find((a) => a.id === s.mediaAssetId);
+            return (
+              <div key={s.id} style={{ background: 'var(--bg-base)', padding: 8, borderRadius: 10 }}>
+                <div className="row-between" style={{ fontSize: '0.73rem', marginBottom: 5 }}>
+                  <strong>Scene {s.sceneNumber}</strong>
+                  <span style={{ color: media ? 'var(--success)' : '#fca5a5' }}>{media ? 'Saved' : 'Missing'}</span>
+                </div>
+                {media ? <AssetPreview asset={media} style={{ width: '100%', maxHeight: 140, borderRadius: 8 }} /> : null}
+              </div>
+            );
+          })}
+        </div>
+      );
+    }
+
+    if (key === 'voice') {
+      const need = activeProject.scenes.filter((s) => s.piyushVoiceRequired);
+      const done = need.filter((s) => !!s.voiceAssetId).length;
+      return (
+        <div className="stack gap-2">
+          <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+            Aapki voice recordings: <strong>{done} / {need.length}</strong> saved.
+          </p>
+          <button className="btn btn-primary btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => navigate({ name: 'studio' })}>
+            <Mic size={14} /> Open Recording Studio
+          </button>
+        </div>
+      );
+    }
+
+    if (key === 'editing') {
+      return (
+        <div className="stack gap-2">
+          <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+            Final WebM Status: <strong>{activeProject.finalVideoRendered ? 'Rendered & Saved' : 'Abhi render nahi hua'}</strong>
+          </p>
+          <button className="btn btn-primary btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => navigate({ name: 'editor', projectId: activeProject.id })}>
+            <Film size={14} /> Open Video Editor
+          </button>
+        </div>
+      );
+    }
+
+    if (key === 'thumbnail') {
+      const cover = assets.find((a) => a.id === (activeProject.thumbnailAssetId || activeProject.publishing.coverAssetId));
+      return (
+        <div className="stack gap-2">
+          {cover ? (
+            <AssetPreview asset={cover} style={{ width: '100%', maxHeight: 220, borderRadius: 10 }} />
+          ) : (
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{activeProject.publishing.coverPrompt || 'Cover image pending.'}</p>
+          )}
+        </div>
+      );
+    }
+
+    if (key === 'publishing') {
+      const pub = activeProject.publishing;
+      return (
+        <div className="stack gap-2" style={{ fontSize: '0.8rem' }}>
+          <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', color: 'var(--text-secondary)', background: 'var(--bg-base)', padding: 10, borderRadius: 8, margin: 0 }}>
+            {pub.caption || 'Caption pending.'}
+          </pre>
+          <div style={{ color: 'var(--accent)' }}>{pub.hashtags.join(' ')}</div>
+        </div>
+      );
+    }
+
+    return null;
+  };
+
+  const coverAsset = activeProject
+    ? assets.find((a) => a.id === (activeProject.thumbnailAssetId || activeProject.publishing.coverAssetId))
+    : undefined;
+
+  return (
+    <div className="stack gap-5 fade-in" style={{ maxWidth: 780, margin: '0 auto' }}>
+      <ModeBanner />
+
+      {!isRealAI && (
+        <button
+          type="button"
+          className="card-compact row-between"
+          style={{
+            width: '100%',
+            background: 'rgba(34,197,94,0.1)',
+            border: '1px solid rgba(34,197,94,0.32)',
+            color: '#86efac',
+            textAlign: 'left',
+          }}
+          onClick={() => setAiSetupOpen(true)}
+        >
+          <span className="row gap-2" style={{ fontSize: '0.8rem' }}>
+            <Cpu size={16} />
+            <strong>Real AI Brain + Natural Human Voice</strong> connect karein (Free Gemini Key)
+          </span>
+          <strong style={{ fontSize: '0.78rem' }}>Setup →</strong>
+        </button>
+      )}
+
+      {/* ============================================================
+          PIPE START POINT — Owner sirf yahan topic batata hai!
+         ============================================================ */}
+      <section className="card stack gap-3" style={{ borderColor: 'var(--accent-border)' }}>
+        <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
+          <div>
+            <span className="badge badge-accent" style={{ marginBottom: 4 }}>START POINT · REEL PIPE</span>
+            <h1 style={{ fontSize: '1.3rem' }}>Aaj Kis Topic Par Reel Banana Hai?</h1>
+          </div>
+          <button
+            type="button"
+            className="btn btn-success btn-sm"
+            onClick={() => setCallOpen(true)}
+          >
+            <PhoneCall size={14} /> Call Team ({agents.length})
+          </button>
+        </div>
+
+        <form onSubmit={handleStartPipe} className="stack gap-3">
+          <input
+            className="input"
+            style={{ fontSize: '0.96rem', minHeight: 48 }}
+            placeholder="Example: 3 free AI apps for students..."
+            value={topic}
+            onChange={(e) => setTopic(e.target.value)}
+            required
+          />
+
+          {showMoreInput && (
+            <div className="stack gap-2">
+              <input
+                className="input"
+                placeholder="Optional: Reference Instagram Reel URL"
+                value={refUrl}
+                onChange={(e) => setRefUrl(e.target.value)}
+              />
+              <textarea
+                className="textarea"
+                style={{ minHeight: 68 }}
+                placeholder="Optional: Koi special instruction ya notes..."
+                value={refNotes}
+                onChange={(e) => setRefNotes(e.target.value)}
+              />
+            </div>
+          )}
+
+          <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
             <button
-              key={item.route}
-              className="card card-compact card-interactive row gap-3"
-              style={{ textAlign: 'left', width: '100%' }}
-              onClick={() => navigate({ name: item.route })}
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setShowMoreInput((v) => !v)}
             >
-              <div className="agent-avatar sm">
-                <Icon size={17} color={item.color} />
-              </div>
-              <div style={{ minWidth: 0, flex: 1 }}>
-                <div style={{ fontSize: '0.86rem', fontWeight: 600 }}>{item.label}</div>
-                <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>{item.desc}</div>
-              </div>
-              <ArrowRight size={15} color="var(--text-muted)" />
+              {showMoreInput ? 'Hide optional details' : '+ Optional Reel link / notes'}
             </button>
-          );
-        })}
-      </section>
-
-      {/* Active Projects Preview */}
-      {projects.length > 0 && (
-        <section className="card stack gap-3">
-          <div className="section-header" style={{ marginBottom: 0 }}>
-            <span className="section-title">Active Reel Projects</span>
-            <button className="btn btn-ghost btn-sm" onClick={() => navigate({ name: 'projects' })}>
-              View All ({projects.length})
+            <button
+              type="submit"
+              className="btn btn-primary"
+              style={{ minHeight: 46, padding: '0 22px' }}
+              disabled={running}
+            >
+              <Rocket size={16} />
+              {running ? 'Team Kaam Kar Rahi Hai...' : 'Start Reel Pipe'}
             </button>
           </div>
-          <div className="grid-2">
-            {projects.slice(0, 4).map((p) => {
-              const pct = getProjectCompletionPct(p);
+        </form>
+
+        {liveStepLabel && (
+          <div className="card-compact" style={{ background: 'rgba(230,169,60,0.12)', color: '#fde68a', fontSize: '0.82rem', fontWeight: 600 }}>
+            ⏳ {liveStepLabel}
+          </div>
+        )}
+      </section>
+
+      {/* ============================================================
+          PIPE MIDDLE — Har Agent Ka Kaam Wide Rectangle Cards Mein!
+         ============================================================ */}
+      {activeProject && (
+        <section className="stack gap-3">
+          <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
+            <div>
+              <h2 style={{ fontSize: '1.08rem' }}>Live Work Inside Pipe ({pct}%)</h2>
+              <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                Kisi bhi card par tap karke uska poora kaam dekhein.
+              </p>
+            </div>
+            {projects.length > 1 && (
+              <select
+                className="select"
+                style={{ maxWidth: 230, minHeight: 36, fontSize: '0.78rem' }}
+                value={activeProject.id}
+                onChange={(e) => setSelectedProjectId(e.target.value)}
+              >
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>{p.code}: {p.title.slice(0, 22)}</option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          <div className="progress-track" style={{ height: 8 }}>
+            <div className="progress-fill" style={{ width: `${pct}%` }} />
+          </div>
+
+          <div className="stack gap-2">
+            {PIPE_CARDS.map((card) => {
+              const st = activeProject.stageStatus[card.key];
+              const meta = statusMeta(st);
+              const isOpen = expandedStage === card.key;
               return (
-                <button
-                  key={p.id}
-                  className="card-compact card-interactive stack gap-2"
-                  style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)', textAlign: 'left', width: '100%' }}
-                  onClick={() => navigate({ name: 'project_detail', projectId: p.id })}
+                <div
+                  key={card.key}
+                  className="card card-compact stack gap-2"
+                  style={{ borderColor: meta.border, padding: '12px 14px' }}
                 >
-                  <div className="row-between">
-                    <span className="mono badge badge-accent">{p.code}</span>
-                    {p.isDemoData && <span className="badge badge-warning">DEMO</span>}
-                  </div>
-                  <strong style={{ fontSize: '0.88rem' }}>{p.title}</strong>
-                  <div className="row-between" style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
-                    <span>{p.scenes.length} scene(s)</span>
-                    <span className="mono">{pct}% complete</span>
-                  </div>
-                  <div className="progress-track">
-                    <div className="progress-fill" style={{ width: `${pct}%` }} />
-                  </div>
-                </button>
+                  <button
+                    type="button"
+                    className="row-between"
+                    style={{ width: '100%', textAlign: 'left', gap: 10 }}
+                    onClick={() => setExpandedStage(isOpen ? null : card.key)}
+                  >
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div className="row-wrap" style={{ gap: 6 }}>
+                        <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--accent)', fontWeight: 700 }}>
+                          {card.num}
+                        </span>
+                        <strong style={{ fontSize: '0.92rem' }}>{card.agentName}</strong>
+                        <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>— {card.roleLabel}</span>
+                      </div>
+                    </div>
+                    <div className="row gap-2" style={{ flexShrink: 0 }}>
+                      <span className={`badge ${meta.cls}`} style={{ fontSize: '0.67rem' }}>{meta.label}</span>
+                      {isOpen ? <ChevronUp size={16} color="var(--text-muted)" /> : <ChevronDown size={16} color="var(--text-muted)" />}
+                    </div>
+                  </button>
+
+                  {isOpen && (
+                    <div className="stack gap-2" style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 10 }}>
+                      {renderStageDetails(card.key)}
+                      {card.key !== 'voice' && card.key !== 'editing' && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          style={{ alignSelf: 'flex-start' }}
+                          onClick={() => runStageAction(activeProject.id, card.key)}
+                        >
+                          Re-run {card.agentName}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
               );
             })}
           </div>
         </section>
       )}
 
-      {/* Recent Activities & Notifications */}
-      <div className="grid-2">
-        <section className="card stack gap-3">
-          <div className="section-header" style={{ marginBottom: 0 }}>
-            <span className="section-title">
-              <Activity size={16} color="var(--accent)" /> Recent Agent Activities
+      {/* ============================================================
+          PIPE END POINT — Ready Output & Owner Action
+         ============================================================ */}
+      {activeProject && (
+        <section className="card stack gap-3" style={{ borderColor: 'rgba(34,197,94,0.35)' }}>
+          <div>
+            <span className="badge badge-success" style={{ marginBottom: 4 }}>END POINT · READY OUTPUT</span>
+            <h2 style={{ fontSize: '1.15rem' }}>{activeProject.code} — {activeProject.title}</h2>
+          </div>
+
+          {coverAsset && (
+            <AssetPreview asset={coverAsset} style={{ width: '100%', maxHeight: 240, borderRadius: 12 }} />
+          )}
+
+          <div className="row-wrap" style={{ fontSize: '0.76rem' }}>
+            <span className="badge badge-neutral">{activeProject.scenes.length} Scenes</span>
+            <span className="badge badge-neutral">{activeProject.scenes.filter((s) => !!s.mediaAssetId).length} Visuals Ready</span>
+            <span className="badge badge-neutral">{activeProject.scenes.filter((s) => !!s.voiceAssetId).length} Voice Clips</span>
+            <span className={`badge ${activeProject.finalVideoRendered ? 'badge-success' : 'badge-warning'}`}>
+              {activeProject.finalVideoRendered ? 'Video Rendered' : 'Record Voice & Render'}
             </span>
           </div>
-          {recentActivities.length === 0 ? (
-            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-              No activities logged yet. Create a Reel project or chat with an agent.
-            </p>
-          ) : (
-            <div>
-              {recentActivities.map((act) => {
-                const ag = agents.find((a) => a.id === act.agentId);
-                return (
-                  <div key={act.id} className="list-item">
-                    <div className="row gap-2" style={{ minWidth: 0, flex: 1 }}>
-                      {ag ? (
-                        <div className="agent-avatar sm">
-                          <AgentIcon icon={ag.icon} size={15} color={ag.accentHex} />
-                        </div>
-                      ) : (
-                        <div className="agent-avatar sm">
-                          <Crown size={15} color="var(--accent)" />
-                        </div>
-                      )}
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ fontSize: '0.82rem', fontWeight: 600 }}>
-                          {ag?.name ?? 'Owner'} · {act.action}
-                        </div>
-                        <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                          {act.detail}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
 
-        <section className="card stack gap-3">
-          <div className="section-header" style={{ marginBottom: 0 }}>
-            <span className="section-title">
-              <Bell size={16} color="var(--info)" /> Notifications
-            </span>
-            <button className="btn btn-ghost btn-sm" onClick={() => navigate({ name: 'notifications' })}>
-              Open All
+          <div className="row-wrap">
+            <button className="btn btn-primary btn-sm" onClick={() => navigate({ name: 'studio' })}>
+              <Mic size={14} /> Record My Voice
+            </button>
+            <button className="btn btn-secondary btn-sm" onClick={() => navigate({ name: 'editor', projectId: activeProject.id })}>
+              <Film size={14} /> Open Video Editor
+            </button>
+            <button
+              className="btn btn-secondary btn-sm"
+              onClick={async () => {
+                const txt = `${activeProject.publishing.caption}\n\n${activeProject.publishing.hashtags.join(' ')}`;
+                try {
+                  await navigator.clipboard.writeText(txt);
+                  toast('Caption & hashtags copied!', 'success');
+                } catch {
+                  toast('Open Publishing Kit to copy manually.', 'info');
+                }
+              }}
+            >
+              <Copy size={14} /> Copy Caption
+            </button>
+            <button className="btn btn-secondary btn-sm" onClick={() => navigate({ name: 'publishing', projectId: activeProject.id })}>
+              <Send size={14} /> Publishing Kit
             </button>
           </div>
-          {latestNotifications.length === 0 ? (
-            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>You are all caught up.</p>
-          ) : (
-            <div>
-              {latestNotifications.map((n) => (
-                <div key={n.id} className="list-item">
-                  <div style={{ minWidth: 0 }}>
-                    <div className="row gap-2">
-                      {!n.read && <span className="dot dot-warning" />}
-                      <strong style={{ fontSize: '0.82rem' }}>{n.title}</strong>
-                    </div>
-                    <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 2 }}>{n.body}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
         </section>
-      </div>
+      )}
+
+      {/* Subtle Quick Row for Team & Advanced Tools */}
+      <section className="row-wrap" style={{ justifyContent: 'space-between', paddingBottom: 8 }}>
+        <button className="btn btn-secondary btn-sm" onClick={() => navigate({ name: 'war_room' })}>
+          <Users size={14} /> Group Chat
+        </button>
+        <button className="btn btn-secondary btn-sm" onClick={() => navigate({ name: 'tasks' })}>
+          Open Tasks ({openTasksCount})
+        </button>
+        <button className="btn btn-secondary btn-sm" onClick={() => navigate({ name: 'projects' })}>
+          All Projects ({projects.length})
+        </button>
+      </section>
+
+      {callOpen && (
+        <TeamCallOverlay
+          projectId={activeProject?.id ?? null}
+          selectedAgentIds={agents.filter((a) => a.enabled).map((a) => a.id)}
+          onClose={() => setCallOpen(false)}
+          onOpenRealAISetup={() => setAiSetupOpen(true)}
+        />
+      )}
+
+      {aiSetupOpen && <RealAISetupModal onClose={() => setAiSetupOpen(false)} />}
     </div>
   );
 };

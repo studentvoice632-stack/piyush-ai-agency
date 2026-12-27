@@ -130,6 +130,63 @@ export function listSpeechVoices(): SpeechSynthesisVoice[] {
   return window.speechSynthesis.getVoices();
 }
 
+/**
+ * Scores installed voices so neural/Google/Microsoft Natural Hindi & Indian English
+ * voices are always preferred over flat robotic default voices.
+ */
+function scoreVoice(v: SpeechSynthesisVoice): number {
+  let s = 0;
+  const name = v.name.toLowerCase();
+  const lang = v.lang.toLowerCase();
+
+  if (lang.startsWith('hi-in') || lang === 'hi') s += 45;
+  else if (lang.startsWith('en-in')) s += 42;
+  else if (lang.startsWith('en-gb')) s += 26;
+  else if (lang.startsWith('en-us')) s += 22;
+  else if (lang.startsWith('en')) s += 15;
+
+  if (/natural|neural|online|wavenet|studio|premium|enhanced/i.test(name)) s += 40;
+  if (/google/i.test(name)) s += 28;
+  if (/samantha|rishi|veena|lekha|neerja|prabhat|aditi|kajal|aria|guy|jenny/i.test(name)) s += 22;
+  if (/espeak|flite|compact/i.test(name)) s -= 40;
+
+  return s;
+}
+
+export function getBestNaturalVoices(limit = 12): SpeechSynthesisVoice[] {
+  const all = listSpeechVoices();
+  return [...all]
+    .sort((a, b) => scoreVoice(b) - scoreVoice(a))
+    .slice(0, limit);
+}
+
+export function pickVoiceForAgent(preferredVoiceName?: string, agentIndex = 0): SpeechSynthesisVoice | null {
+  const all = listSpeechVoices();
+  if (all.length === 0) return null;
+  if (preferredVoiceName) {
+    const exact = all.find((v) => v.name === preferredVoiceName);
+    if (exact) return exact;
+  }
+  const ranked = [...all]
+    .filter((v) => scoreVoice(v) > 0)
+    .sort((a, b) => scoreVoice(b) - scoreVoice(a));
+  if (ranked.length === 0) return all[0];
+  return ranked[agentIndex % Math.min(ranked.length, 4)];
+}
+
+export function cleanTextForNaturalSpeech(text: string): string {
+  return text
+    .replace(/\[DEMO[^\]]*\]/gi, '')
+    .replace(/\[MANUAL[^\]]*\]/gi, '')
+    .replace(/✅|🟡|🔴|🟠|⏳|🎙|⚠️|•|⚡|🔍|✍️|🛡/g, '')
+    .replace(/https?:\/\/\S+/g, 'link')
+    .replace(/[#*_`>~]/g, '')
+    .replace(/\n{2,}/g, '. ')
+    .replace(/\n/g, '. ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 export function stopSpeaking(): void {
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     window.speechSynthesis.cancel();
@@ -149,30 +206,15 @@ export function speakText(
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
   stopSpeaking();
 
-  // Strip verbose markdown symbols so TTS sounds natural
-  const cleaned = text
-    .replace(/\[DEMO[^\]]*\]/gi, '')
-    .replace(/\[MANUAL[^\]]*\]/gi, '')
-    .replace(/[#*_`>~]/g, '')
-    .replace(/\n{2,}/g, '. ')
-    .replace(/\n/g, '. ')
-    .trim();
-
+  const cleaned = cleanTextForNaturalSpeech(text);
   if (!cleaned) return false;
 
   const utterance = new SpeechSynthesisUtterance(cleaned.slice(0, 1200));
-  utterance.rate = options?.rate ?? 1.0;
-  utterance.pitch = options?.pitch ?? 1.0;
+  utterance.rate = Math.max(0.8, Math.min(1.3, options?.rate ?? 1.0));
+  utterance.pitch = Math.max(0.88, Math.min(1.14, options?.pitch ?? 1.0));
 
-  if (options?.voiceName) {
-    const match = window.speechSynthesis.getVoices().find((v) => v.name === options.voiceName);
-    if (match) utterance.voice = match;
-  } else {
-    const preferred = window.speechSynthesis
-      .getVoices()
-      .find((v) => v.lang.startsWith('en-IN') || v.lang.startsWith('en-GB') || v.lang.startsWith('en-US'));
-    if (preferred) utterance.voice = preferred;
-  }
+  const chosen = pickVoiceForAgent(options?.voiceName, 0);
+  if (chosen) utterance.voice = chosen;
 
   utterance.onstart = () => options?.onStart?.();
   utterance.onend = () => options?.onEnd?.();

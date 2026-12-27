@@ -12,9 +12,10 @@ import {
 import { useAgency } from '../store/AgencyContext';
 import { AgentIcon } from './Icons';
 import {
+  cleanTextForNaturalSpeech,
   createSpeechRecognizer,
   getVoiceCapabilities,
-  listSpeechVoices,
+  pickVoiceForAgent,
   stopSpeaking,
   type SpeechRecognitionInstance,
 } from '../services/voice';
@@ -28,28 +29,29 @@ interface TeamCallOverlayProps {
   onOpenRealAISetup: () => void;
 }
 
-// Distinct voice pitch/rate profiles so every agent sounds noticeably different on the conference call
-const AGENT_VOICE_PROFILE: Record<AgentId, { pitch: number; rate: number }> = {
-  manager: { pitch: 0.86, rate: 0.98 },
-  researcher: { pitch: 1.0, rate: 1.05 },
-  strategist: { pitch: 1.12, rate: 1.08 },
-  inspector: { pitch: 0.92, rate: 1.0 },
-  planner: { pitch: 0.98, rate: 1.02 },
-  creator1: { pitch: 1.15, rate: 1.04 },
-  creator2: { pitch: 1.04, rate: 1.02 },
-  voice: { pitch: 1.22, rate: 1.0 },
-  editor: { pitch: 0.9, rate: 1.08 },
-  auditor: { pitch: 0.82, rate: 0.95 },
-  thumbnail: { pitch: 1.18, rate: 1.06 },
-  publisher: { pitch: 1.08, rate: 1.04 },
-  growth: { pitch: 0.95, rate: 1.06 },
+// Subtle realistic human pitch/rate offsets (avoiding cartoonish squeaking)
+const AGENT_VOICE_PROFILE: Record<AgentId, { pitch: number; rate: number; idx: number }> = {
+  manager: { pitch: 0.92, rate: 0.97, idx: 0 },
+  researcher: { pitch: 1.0, rate: 1.01, idx: 1 },
+  strategist: { pitch: 1.05, rate: 1.03, idx: 2 },
+  inspector: { pitch: 0.95, rate: 0.99, idx: 3 },
+  planner: { pitch: 0.99, rate: 1.0, idx: 0 },
+  creator1: { pitch: 1.06, rate: 1.02, idx: 1 },
+  creator2: { pitch: 1.02, rate: 1.0, idx: 2 },
+  voice: { pitch: 1.08, rate: 0.98, idx: 3 },
+  editor: { pitch: 0.94, rate: 1.04, idx: 0 },
+  auditor: { pitch: 0.9, rate: 0.96, idx: 1 },
+  thumbnail: { pitch: 1.07, rate: 1.03, idx: 2 },
+  publisher: { pitch: 1.03, rate: 1.01, idx: 3 },
+  growth: { pitch: 0.97, rate: 1.02, idx: 0 },
 };
 
 function speakAsAgent(
   agent: AgentConfig,
   rawText: string,
   baseRate: number,
-  muted: boolean
+  muted: boolean,
+  preferredVoiceName?: string
 ): Promise<void> {
   return new Promise((resolve) => {
     if (muted || typeof window === 'undefined' || !('speechSynthesis' in window)) {
@@ -59,36 +61,20 @@ function speakAsAgent(
 
     stopSpeaking();
 
-    const cleaned = rawText
-      .replace(/\[DEMO[^\]]*\]/gi, '')
-      .replace(/\[MANUAL[^\]]*\]/gi, '')
-      .replace(/✅|🟡|🔴|🟠|⏳|🎙|⚠️|•/g, '')
-      .replace(/[#*_`>~]/g, '')
-      .replace(/https?:\/\/\S+/g, 'link')
-      .replace(/\n+/g, '. ')
-      .replace(/\s{2,}/g, ' ')
-      .trim();
-
+    const cleaned = cleanTextForNaturalSpeech(rawText);
     if (!cleaned) {
       resolve();
       return;
     }
 
-    const intro = `${agent.name}: `;
-    const utterance = new SpeechSynthesisUtterance((intro + cleaned).slice(0, 750));
-    const profile = AGENT_VOICE_PROFILE[agent.id] ?? { pitch: 1.0, rate: 1.0 };
+    const utterance = new SpeechSynthesisUtterance(cleaned.slice(0, 820));
+    const profile = AGENT_VOICE_PROFILE[agent.id] ?? { pitch: 1.0, rate: 1.0, idx: 0 };
 
     utterance.pitch = profile.pitch;
-    utterance.rate = Math.max(0.75, Math.min(1.4, baseRate * profile.rate));
+    utterance.rate = Math.max(0.84, Math.min(1.24, baseRate * profile.rate));
 
-    const voices = listSpeechVoices();
-    const indianOrEn = voices.filter((v) =>
-      v.lang.startsWith('hi') || v.lang.startsWith('en-IN') || v.lang.startsWith('en-GB') || v.lang.startsWith('en-US')
-    );
-    if (indianOrEn.length > 0) {
-      const idx = Object.keys(AGENT_VOICE_PROFILE).indexOf(agent.id) % indianOrEn.length;
-      utterance.voice = indianOrEn[Math.max(0, idx)];
-    }
+    const chosen = pickVoiceForAgent(preferredVoiceName, profile.idx);
+    if (chosen) utterance.voice = chosen;
 
     let finished = false;
     const done = () => {
@@ -203,7 +189,7 @@ export const TeamCallOverlay: React.FC<TeamCallOverlayProps> = ({
         setSpeakerLine(msg.text);
         setCallState('speaking');
 
-        await speakAsAgent(ag, msg.text, settings.voiceRate, mutedRef.current);
+        await speakAsAgent(ag, msg.text, settings.voiceRate, mutedRef.current, settings.voiceName);
       }
 
       setTurnProgress(null);

@@ -4,11 +4,14 @@ import {
   CheckCircle2,
   Film,
   Mic,
+  Palette,
   Play,
   Plus,
   Send,
   ShieldCheck,
+  Sparkles,
   Upload,
+  Zap,
 } from 'lucide-react';
 import { useAgency } from '../store/AgencyContext';
 import { PIPELINE_STAGES } from '../data/agents';
@@ -30,12 +33,18 @@ export const ProjectDetailPage: React.FC = () => {
     updateProjectScenes,
     attachSceneMedia,
     saveSceneVoiceRecording,
+    generateSceneAIImage,
+    generateSceneStudioSlide,
+    generateAllMissingSlides,
+    runFullAutoPipeline,
     toast,
   } = useAgency();
 
   const project = projects.find((p) => p.id === route.projectId) ?? projects[0];
   const [tab, setTab] = useState<TabKey>('overview');
   const [busyStage, setBusyStage] = useState<string | null>(null);
+  const [autoStep, setAutoStep] = useState('');
+  const [genSceneId, setGenSceneId] = useState<string | null>(null);
 
   const [newTitle, setNewTitle] = useState('');
   const [newHook, setNewHook] = useState('');
@@ -99,14 +108,29 @@ export const ProjectDetailPage: React.FC = () => {
             <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: 2 }}>{project.goal}</p>
           </div>
           <div className="row-wrap">
+            <button
+              className="btn btn-success btn-sm"
+              disabled={!!autoStep}
+              onClick={async () => {
+                await runFullAutoPipeline(project.id, (lbl) => setAutoStep(lbl));
+              }}
+            >
+              <Zap size={14} /> {autoStep ? 'Running Team...' : 'Run Full Auto-Pipeline'}
+            </button>
             <button className="btn btn-secondary btn-sm" onClick={() => navigate({ name: 'editor', projectId: project.id })}>
-              <Film size={14} /> Open Editor
+              <Film size={14} /> Editor
             </button>
             <button className="btn btn-primary btn-sm" onClick={() => navigate({ name: 'publishing', projectId: project.id })}>
-              <Send size={14} /> Publishing Kit
+              <Send size={14} /> Publish
             </button>
           </div>
         </div>
+
+        {autoStep && (
+          <div className="card-compact" style={{ background: 'rgba(34,197,94,0.1)', border: '1px solid rgba(34,197,94,0.3)', color: '#86efac', fontSize: '0.78rem' }}>
+            ⚡ {autoStep}
+          </div>
+        )}
 
         <div className="stack" style={{ gap: 5 }}>
           <div className="row-between" style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
@@ -339,24 +363,38 @@ export const ProjectDetailPage: React.FC = () => {
       {/* ASSETS */}
       {tab === 'assets' && (
         <div className="stack gap-3">
-          <div className="row-between">
+          <div className="row-between" style={{ flexWrap: 'wrap', gap: 10 }}>
             <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-              Creator 2 tracks real files only. Upload images or videos for each scene below.
+              Creator 2 tracks & creates real files. Generate instant 1080×1920 Studio Slides, free AI images (1/45s), or upload footage.
             </p>
-            <button className="btn btn-secondary btn-sm" onClick={() => triggerStage('assets')}>
-              Verify Assets
-            </button>
+            <div className="row-wrap">
+              <button
+                className="btn btn-primary btn-sm"
+                disabled={genSceneId === 'all'}
+                onClick={async () => {
+                  setGenSceneId('all');
+                  await generateAllMissingSlides(project.id);
+                  setGenSceneId(null);
+                }}
+              >
+                <Palette size={14} /> {genSceneId === 'all' ? 'Creating...' : 'Create All Missing Slides'}
+              </button>
+              <button className="btn btn-secondary btn-sm" onClick={() => triggerStage('assets')}>
+                Verify Assets
+              </button>
+            </div>
           </div>
 
           <div className="grid-2">
             {project.scenes.map((scn) => {
               const media = assets.find((a) => a.id === scn.mediaAssetId);
+              const isBusy = genSceneId === scn.id;
               return (
                 <div key={scn.id} className="card stack gap-2">
                   <div className="row-between">
                     <strong>Scene {scn.sceneNumber}</strong>
                     <span className={`badge ${media ? 'badge-success' : 'badge-danger'}`}>
-                      {media ? 'Attached' : 'Missing'}
+                      {media ? 'Real File Saved' : 'Missing'}
                     </span>
                   </div>
                   {media ? (
@@ -364,8 +402,34 @@ export const ProjectDetailPage: React.FC = () => {
                   ) : (
                     <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>Prompt: {scn.imagePrompt}</p>
                   )}
-                  <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
-                    <Upload size={14} /> {media ? 'Replace Media' : 'Upload Image / Video'}
+                  <div className="row-wrap">
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={isBusy}
+                      onClick={async () => {
+                        setGenSceneId(scn.id);
+                        await generateSceneStudioSlide(project.id, scn.id);
+                        setGenSceneId(null);
+                      }}
+                    >
+                      <Palette size={13} /> {isBusy ? '...' : 'Studio Slide PNG'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={isBusy}
+                      onClick={async () => {
+                        setGenSceneId(scn.id);
+                        await generateSceneAIImage(project.id, scn.id);
+                        setGenSceneId(null);
+                      }}
+                    >
+                      <Sparkles size={13} /> {isBusy ? 'Generating...' : 'AI Image (Free)'}
+                    </button>
+                  </div>
+                  <label className="btn btn-ghost btn-sm" style={{ cursor: 'pointer', alignSelf: 'flex-start' }}>
+                    <Upload size={13} /> {media ? 'Replace with Upload' : 'Upload Photo / Video'}
                     <input
                       type="file"
                       accept="image/*,video/*"

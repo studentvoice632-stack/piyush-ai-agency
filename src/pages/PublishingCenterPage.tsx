@@ -4,8 +4,20 @@ import { useAgency } from '../store/AgencyContext';
 import { AssetPreview } from '../components/AssetPreview';
 
 export const PublishingCenterPage: React.FC = () => {
-  const { route, projects, assets, updateProject, saveProjectCover, requestApproval, navigate, toast } = useAgency();
+  const {
+    route,
+    projects,
+    assets,
+    updateProject,
+    saveProjectCover,
+    generateProjectCoverArt,
+    runStageAction,
+    requestApproval,
+    navigate,
+    toast,
+  } = useAgency();
   const [selectedId, setSelectedId] = useState(route.projectId ?? projects[0]?.id ?? '');
+  const [busyCover, setBusyCover] = useState<'studio' | 'ai' | 'kit' | null>(null);
   const project = projects.find((p) => p.id === selectedId) ?? projects[0];
 
   if (!project) {
@@ -56,9 +68,22 @@ export const PublishingCenterPage: React.FC = () => {
           <h1>Publishing Center</h1>
           <p className="page-subtitle">Agent 11 (Publishing Manager) + Agent 10 (Thumbnail Artist). Always requires Piyush’s final approval.</p>
         </div>
-        <button className="btn btn-secondary btn-sm" onClick={copyKit}>
-          <Copy size={14} /> Copy Caption Kit
-        </button>
+        <div className="row-wrap">
+          <button
+            className="btn btn-primary btn-sm"
+            disabled={busyCover === 'kit'}
+            onClick={async () => {
+              setBusyCover('kit');
+              await runStageAction(project.id, 'publishing');
+              setBusyCover(null);
+            }}
+          >
+            {busyCover === 'kit' ? 'Generating...' : 'AI Write Caption Kit'}
+          </button>
+          <button className="btn btn-secondary btn-sm" onClick={copyKit}>
+            <Copy size={14} /> Copy Kit
+          </button>
+        </div>
       </div>
 
       <div className="card row-between" style={{ flexWrap: 'wrap', gap: 12 }}>
@@ -122,6 +147,32 @@ export const PublishingCenterPage: React.FC = () => {
                 <strong>Cover Prompt:</strong> {pub.coverPrompt || 'No cover prompt drafted yet.'}
               </div>
             )}
+            <div className="row-wrap">
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={!!busyCover}
+                onClick={async () => {
+                  setBusyCover('studio');
+                  await generateProjectCoverArt(project.id, 'studio');
+                  setBusyCover(null);
+                }}
+              >
+                {busyCover === 'studio' ? 'Creating...' : 'Create Cover PNG (Instant)'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={!!busyCover}
+                onClick={async () => {
+                  setBusyCover('ai');
+                  await generateProjectCoverArt(project.id, 'ai');
+                  setBusyCover(null);
+                }}
+              >
+                {busyCover === 'ai' ? 'Generating...' : 'Free AI Cover (1/45s)'}
+              </button>
+            </div>
             <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
               <Upload size={14} /> {coverAsset ? 'Replace Cover Image' : 'Upload Reel Cover'}
               <input

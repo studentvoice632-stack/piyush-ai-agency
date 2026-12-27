@@ -8,11 +8,13 @@ import {
   Smartphone,
   Trash2,
   Upload,
+  Volume2,
   Wrench,
 } from 'lucide-react';
 import { useAgency } from '../store/AgencyContext';
 import { testProviderConnection } from '../services/aiProvider';
 import { triggerDownload } from '../services/mediaExport';
+import { getBestNaturalVoices, speakText } from '../services/voice';
 import type { AgencySnapshot } from '../services/db';
 import type { AIProviderId, OperatingMode } from '../types/agency';
 
@@ -167,13 +169,48 @@ export const OwnerSettingsPage: React.FC = () => {
                 <label className="field-label">Voice Playback Speed ({settings.voiceRate.toFixed(1)}x)</label>
                 <input
                   type="range"
-                  min={0.7}
-                  max={1.4}
-                  step={0.1}
+                  min={0.8}
+                  max={1.3}
+                  step={0.05}
                   value={settings.voiceRate}
                   onChange={(e) => updateSettings({ voiceRate: Number(e.target.value) })}
                 />
               </div>
+            </div>
+
+            <div className="field">
+              <label className="field-label">Preferred Natural Human Voice (Best Hindi / Indian English auto-ranked)</label>
+              <div className="row gap-2" style={{ flexWrap: 'wrap' }}>
+                <select
+                  className="select"
+                  style={{ flex: 1, minWidth: 200 }}
+                  value={settings.voiceName}
+                  onChange={(e) => updateSettings({ voiceName: e.target.value })}
+                >
+                  <option value="">Auto (Best Natural Voice on Device)</option>
+                  {getBestNaturalVoices(15).map((v) => (
+                    <option key={`${v.name}-${v.lang}`} value={v.name}>
+                      {v.name} ({v.lang})
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    const ok = speakText('Namaste Boss Piyush! Main aapki AI Agency se bol raha hoon. Sab team kaam karne ke liye ready hai.', {
+                      rate: settings.voiceRate,
+                      voiceName: settings.voiceName,
+                    });
+                    if (!ok) toast('Speech synthesis unavailable in this browser.', 'warning');
+                  }}
+                >
+                  <Volume2 size={14} /> Test Voice
+                </button>
+              </div>
+              <span className="field-hint">
+                Android Tip: Phone Settings → Accessibility → Text-to-speech → Google Speech Services se HD Hindi/English voice download karne par awaaz bilkul natural human jaisi lagti hai!
+              </span>
             </div>
 
             <label className="row gap-2" style={{ fontSize: '0.84rem', cursor: 'pointer' }}>

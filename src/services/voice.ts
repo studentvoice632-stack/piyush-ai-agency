@@ -10,133 +10,147 @@ export interface VoiceCapabilities {
 export interface AgentVoiceProfile {
   gender: 'male' | 'female';
   geminiVoice: string;
+  voiceStyle: string; // Sent in Gemini 3.8 speech_metadata.style for calm human delivery
   label: string;
   shortLabel: string;
-  pitch: number; // Strictly kept natural (0.90 - 1.12)
-  rate: number;  // Strictly kept natural (0.94 - 1.08)
-  voiceSlot: number; // Ensures even same-gender agents pick different voices when available
+  pitch: number; // Strictly 1.0 on device fallback so Android never sounds metallic/robotic
+  rate: number;  // Calm, relaxed normal human speaking speed (0.88 - 0.94)
+  voiceSlot: number;
 }
 
 /**
  * Distinct Male & Female human voice identities for all 13 team members.
- * No two neighboring agents share the exact same tone/voice.
+ * Every voiceStyle enforces a relaxed, natural, calm normal human speaking pace.
  */
 export const AGENT_VOICE_PROFILES: Record<AgentId, AgentVoiceProfile> = {
   manager: {
     gender: 'male',
     geminiVoice: 'Charon',
-    label: '♂ Male · Deep Boss',
-    shortLabel: '♂ Male · Deep',
-    pitch: 0.92,
-    rate: 0.98,
+    voiceStyle: 'warm, calm, reassuring senior Indian male colleague speaking softly and clearly on a phone call at a relaxed, unhurried natural human pace',
+    label: '♂ Male · Calm Boss',
+    shortLabel: '♂ Male · Calm',
+    pitch: 1.0,
+    rate: 0.91,
     voiceSlot: 0,
   },
   researcher: {
     gender: 'female',
     geminiVoice: 'Kore',
-    label: '♀ Female · Sharp Analyst',
-    shortLabel: '♀ Female · Sharp',
-    pitch: 1.04,
-    rate: 1.04,
+    voiceStyle: 'friendly, clear, natural Indian female analyst speaking comfortably and calmly like a real teammate explaining something at a relaxed normal human pace',
+    label: '♀ Female · Clear Analyst',
+    shortLabel: '♀ Female · Clear',
+    pitch: 1.0,
+    rate: 0.92,
     voiceSlot: 0,
   },
   strategist: {
     gender: 'female',
     geminiVoice: 'Aoede',
-    label: '♀ Female · Creative Story',
-    shortLabel: '♀ Female · Creative',
-    pitch: 1.06,
-    rate: 1.01,
+    voiceStyle: 'warm, expressive, genuine Indian female creative writer speaking casually and calmly like a friend on a voice call at a relaxed natural pace',
+    label: '♀ Female · Warm Creative',
+    shortLabel: '♀ Female · Warm',
+    pitch: 1.0,
+    rate: 0.92,
     voiceSlot: 1,
   },
   inspector: {
     gender: 'male',
     geminiVoice: 'Orus',
-    label: '♂ Male · Strict QA',
-    shortLabel: '♂ Male · Strict',
-    pitch: 0.94,
-    rate: 1.02,
+    voiceStyle: 'steady, thoughtful, polite Indian male quality reviewer speaking calmly and clearly at a normal relaxed conversational pace',
+    label: '♂ Male · Steady QA',
+    shortLabel: '♂ Male · Steady',
+    pitch: 1.0,
+    rate: 0.9,
     voiceSlot: 1,
   },
   planner: {
     gender: 'male',
     geminiVoice: 'Puck',
-    label: '♂ Male · Crisp Planner',
-    shortLabel: '♂ Male · Crisp',
+    voiceStyle: 'approachable, relaxed Indian male video planner speaking naturally and calmly at a comfortable everyday human pace without rushing',
+    label: '♂ Male · Relaxed Planner',
+    shortLabel: '♂ Male · Relaxed',
     pitch: 1.0,
-    rate: 1.03,
+    rate: 0.93,
     voiceSlot: 2,
   },
   creator1: {
     gender: 'female',
     geminiVoice: 'Leda',
-    label: '♀ Female · Art Director',
-    shortLabel: '♀ Female · Artistic',
-    pitch: 1.08,
-    rate: 1.0,
+    voiceStyle: 'soft, thoughtful, natural Indian female creative director speaking gently and warmly at a slow relaxed conversational pace',
+    label: '♀ Female · Soft Director',
+    shortLabel: '♀ Female · Soft',
+    pitch: 1.0,
+    rate: 0.91,
     voiceSlot: 2,
   },
   creator2: {
     gender: 'male',
     geminiVoice: 'Fenrir',
-    label: '♂ Male · Bold Producer',
-    shortLabel: '♂ Male · Bold',
-    pitch: 0.9,
-    rate: 1.01,
+    voiceStyle: 'grounded, calm, natural Indian male producer speaking comfortably and slowly like a real coworker on a phone call',
+    label: '♂ Male · Deep Producer',
+    shortLabel: '♂ Male · Deep',
+    pitch: 1.0,
+    rate: 0.9,
     voiceSlot: 3,
   },
   voice: {
     gender: 'female',
     geminiVoice: 'Zephyr',
-    label: '♀ Female · Warm Coach',
-    shortLabel: '♀ Female · Warm',
-    pitch: 1.02,
-    rate: 0.96,
+    voiceStyle: 'very gentle, soothing, warm Indian female voice coach speaking slowly, softly, and clearly like a real human mentor',
+    label: '♀ Female · Gentle Coach',
+    shortLabel: '♀ Female · Gentle',
+    pitch: 1.0,
+    rate: 0.89,
     voiceSlot: 3,
   },
   editor: {
     gender: 'male',
     geminiVoice: 'Puck',
-    label: '♂ Male · Fast Editor',
-    shortLabel: '♂ Male · Energetic',
-    pitch: 0.98,
-    rate: 1.07,
+    voiceStyle: 'friendly, natural Indian male video editor speaking clearly and comfortably at an unhurried normal conversational speed',
+    label: '♂ Male · Friendly Editor',
+    shortLabel: '♂ Male · Friendly',
+    pitch: 1.0,
+    rate: 0.93,
     voiceSlot: 4,
   },
   auditor: {
     gender: 'female',
     geminiVoice: 'Kore',
-    label: '♀ Female · Calm Auditor',
+    voiceStyle: 'calm, composed, honest Indian female auditor speaking softly and clearly at a steady unhurried pace',
+    label: '♀ Female · Composed Auditor',
     shortLabel: '♀ Female · Calm',
-    pitch: 0.97,
-    rate: 0.95,
+    pitch: 1.0,
+    rate: 0.9,
     voiceSlot: 4,
   },
   thumbnail: {
     gender: 'female',
     geminiVoice: 'Leda',
-    label: '♀ Female · Design Pro',
-    shortLabel: '♀ Female · Fresh',
-    pitch: 1.09,
-    rate: 1.04,
+    voiceStyle: 'pleasant, friendly Indian female graphic designer speaking warmly and naturally at a relaxed normal human speed',
+    label: '♀ Female · Friendly Design',
+    shortLabel: '♀ Female · Pleasant',
+    pitch: 1.0,
+    rate: 0.92,
     voiceSlot: 5,
   },
   publisher: {
     gender: 'male',
     geminiVoice: 'Orus',
+    voiceStyle: 'smooth, calm, polite Indian male social media manager speaking warmly and unhurriedly like a real colleague',
     label: '♂ Male · Smooth Host',
     shortLabel: '♂ Male · Smooth',
-    pitch: 0.95,
-    rate: 1.0,
+    pitch: 1.0,
+    rate: 0.91,
     voiceSlot: 5,
   },
   growth: {
     gender: 'female',
     geminiVoice: 'Aoede',
-    label: '♀ Female · Smart Strategist',
-    shortLabel: '♀ Female · Bright',
-    pitch: 1.05,
-    rate: 1.03,
+    voiceStyle: 'encouraging, calm, natural Indian female advisor speaking clearly and warmly at a comfortable human pace',
+    label: '♀ Female · Smart Advisor',
+    shortLabel: '♀ Female · Warm',
+    pitch: 1.0,
+    rate: 0.92,
     voiceSlot: 6,
   },
 };
@@ -292,7 +306,6 @@ function guessVoiceGender(v: SpeechSynthesisVoice): 'male' | 'female' | 'unknown
   const n = v.name.toLowerCase();
   if (FEMALE_NAME_RE.test(n)) return 'female';
   if (MALE_NAME_RE.test(n)) return 'male';
-  // Google UK English Male/Female explicit check
   if (n.includes('google uk english male')) return 'male';
   if (n.includes('google uk english female')) return 'female';
   if (n.includes('google us english')) return 'female';
@@ -326,10 +339,6 @@ export function getBestNaturalVoices(limit = 16): SpeechSynthesisVoice[] {
     .slice(0, limit);
 }
 
-/**
- * Picks a distinct gender-matched voice for each agent so Female agents actually
- * sound female and Male agents actually sound male across Android/Chrome voices.
- */
 export function pickVoiceForAgentProfile(
   profile: AgentVoiceProfile,
   overrideVoiceName?: string
@@ -337,7 +346,6 @@ export function pickVoiceForAgentProfile(
   const all = listSpeechVoices();
   if (all.length === 0) return null;
 
-  // Respect explicit owner override ONLY if caller is testing a single voice in settings
   if (overrideVoiceName) {
     const exact = all.find((v) => v.name === overrideVoiceName);
     if (exact) return exact;
@@ -349,12 +357,10 @@ export function pickVoiceForAgentProfile(
 
   const pool = good.length > 0 ? good : all;
   const genderMatches = pool.filter((v) => guessVoiceGender(v) === profile.gender);
-
   if (genderMatches.length > 0) {
     return genderMatches[profile.voiceSlot % genderMatches.length];
   }
 
-  // Secondary fallback: try unknown-gender voices distinct by slot before opposite gender
   const unknowns = pool.filter((v) => guessVoiceGender(v) === 'unknown');
   if (unknowns.length > 0) {
     return unknowns[profile.voiceSlot % unknowns.length];
@@ -378,7 +384,6 @@ export function pickVoiceForAgent(preferredVoiceName?: string, agentIndex = 0): 
 }
 
 export function cleanTextForNaturalSpeech(text: string): string {
-  // Never read raw API JSON blobs or stack traces aloud!
   if (/\{\s*"error"\s*:|HTTP\s*(4\d\d|5\d\d)|UNAVAILABLE/i.test(text)) {
     const m = text.match(/HTTP\s*(503|429|404|401|403)/i);
     if (m?.[1] === '503') {
@@ -395,7 +400,7 @@ export function cleanTextForNaturalSpeech(text: string): string {
     .replace(/\[MANUAL[^\]]*\]/gi, '')
     .replace(/```[\s\S]*?```/g, '')
     .replace(/\{[^{}]{40,}\}/g, '')
-    .replace(/✅|🟡|🔴|🟠|⏳|🎙|⚠️|•|⚡|🔍|✍️|🛡|♂|♀|🎬|🚀|🔥/g, '')
+    .replace(/✅|🟡|🔴|🟠|⏳|🎙|⚠️|•|⚡|🔍|✍️|🛡|♂|♀|🎬|🚀|🔥|💡/g, '')
     .replace(/https?:\/\/\S+/g, 'link')
     .replace(/[#*_`>~]/g, '')
     .replace(/\n{2,}/g, '. ')
@@ -444,10 +449,10 @@ export function speakAsAgentDeviceVoice(
     const chosen = pickVoiceForAgentProfile(profile, options?.overrideVoiceName);
     if (chosen) utterance.voice = chosen;
 
-    // Gentle natural differentiation — NEVER robotic distortion!
-    const baseRate = options?.rateOverride ?? 1.0;
-    utterance.rate = Math.max(0.92, Math.min(1.12, baseRate * profile.rate));
-    utterance.pitch = Math.max(0.88, Math.min(1.12, profile.pitch));
+    // STRICT natural pitch (1.0) & calm relaxed human speaking speed (~0.88 - 0.94)
+    const userRate = options?.rateOverride ? Math.max(0.85, Math.min(1.0, options.rateOverride)) : 1.0;
+    utterance.rate = Math.max(0.84, Math.min(0.95, profile.rate * userRate));
+    utterance.pitch = 1.0;
 
     let finished = false;
     const done = (ok: boolean) => {
@@ -461,8 +466,7 @@ export function speakAsAgentDeviceVoice(
     utterance.onend = () => done(true);
     utterance.onerror = () => done(false);
 
-    // Safety guard so call never freezes if Android WebView misses onend
-    const maxMs = Math.min(22000, Math.max(3500, cleaned.length * 85));
+    const maxMs = Math.min(28000, Math.max(4500, cleaned.length * 110));
     window.setTimeout(() => done(true), maxMs);
 
     try {
@@ -490,8 +494,8 @@ export function speakText(
   if (!cleaned) return false;
 
   const utterance = new SpeechSynthesisUtterance(cleaned.slice(0, 1200));
-  utterance.rate = Math.max(0.9, Math.min(1.12, options?.rate ?? 1.0));
-  utterance.pitch = Math.max(0.9, Math.min(1.12, options?.pitch ?? 1.0));
+  utterance.rate = Math.max(0.84, Math.min(0.95, options?.rate ?? 0.91));
+  utterance.pitch = 1.0;
 
   const chosen = pickVoiceForAgent(options?.voiceName, 0);
   if (chosen) utterance.voice = chosen;

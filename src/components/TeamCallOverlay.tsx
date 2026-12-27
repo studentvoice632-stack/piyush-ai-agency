@@ -30,36 +30,45 @@ interface TeamCallOverlayProps {
   onOpenRealAISetup: () => void;
 }
 
+interface SpokenOutcome {
+  engine: 'gemini' | 'device' | 'muted' | 'skipped';
+  model?: string;
+  reason?: string;
+}
+
 async function speakAsAgent(
   agent: AgentConfig,
   rawText: string,
   settings: AgencySettings,
   muted: boolean,
-  speedMode: 'instant' | 'studio'
-): Promise<'gemini' | 'device' | 'muted' | 'skipped'> {
-  if (muted) return 'muted';
+  speedMode: 'human' | 'fast'
+): Promise<SpokenOutcome> {
+  if (muted) return { engine: 'muted' };
 
-  // Never read error warnings or raw failures aloud
-  if (/^\s*⚠️/.test(rawText) || /HTTP\s*(503|429|404)|UNAVAILABLE|\{\s*"error"/i.test(rawText)) {
-    await speakAsAgentDeviceVoice(
-      agent.id,
-      'Boss, AI server abhi thoda busy hai. Ek baar phir boliye ya Instant mode rakhiye.',
-      { rateOverride: 1.0 }
-    );
-    return 'skipped';
+  // Never read raw error JSON or stack traces aloud
+  const safeText =
+    /^\s*⚠️/.test(rawText) || /HTTP\s*(503|429|404)|UNAVAILABLE|\{\s*"error"/i.test(rawText)
+      ? 'Boss, AI server abhi thoda busy hai. Ek baar phir boliye.'
+      : rawText;
+
+  // REAL HUMAN VOICE (Gemini 3.8 Flash-Lite TTS / Flash TTS with calm human style!)
+  if (speedMode === 'human') {
+    const res = await speakWithGeminiTTS(agent.id, safeText, settings);
+    if (res.played) {
+      return { engine: 'gemini', model: res.model };
+    }
+    // Honest fallback to calm, pitch-1.0 relaxed device voice
+    await speakAsAgentDeviceVoice(agent.id, safeText, {
+      rateOverride: Math.min(0.96, settings.voiceRate || 0.92),
+    });
+    return { engine: 'device', reason: res.reason };
   }
 
-  // Studio mode tries Gemini Native Neural TTS first (with fast 4.2s timeout + circuit breaker)
-  if (speedMode === 'studio') {
-    const playedGemini = await speakWithGeminiTTS(agent.id, rawText, settings);
-    if (playedGemini) return 'gemini';
-  }
-
-  // Distinct gender-matched instant voice (zero wait!)
-  await speakAsAgentDeviceVoice(agent.id, rawText, {
-    rateOverride: Math.max(0.95, Math.min(1.08, settings.voiceRate || 1.0)),
+  // Fast device voice (still calm normal speed, pitch strictly 1.0)
+  await speakAsAgentDeviceVoice(agent.id, safeText, {
+    rateOverride: Math.min(0.96, settings.voiceRate || 0.92),
   });
-  return 'device';
+  return { engine: 'device', reason: 'Fast phone voice selected' };
 }
 
 export const TeamCallOverlay: React.FC<TeamCallOverlayProps> = ({
@@ -74,19 +83,20 @@ export const TeamCallOverlay: React.FC<TeamCallOverlayProps> = ({
   const isRealAI = settings.operatingMode === 'real_ai' && !!activeProvider;
   const isGeminiConnected = isRealAI && activeProvider?.id === 'gemini';
 
-  // Instant mode = 0-second zero-wait distinct male/female voices!
-  const [speedMode, setSpeedMode] = useState<'instant' | 'studio'>('instant');
+  // DEFAULT to REAL GEMINI 3.8 HUMAN VOICE whenever Gemini is connected!
+  const [speedMode, setSpeedMode] = useState<'human' | 'fast'>(isGeminiConnected ? 'human' : 'fast');
   const [callState, setCallState] = useState<'idle' | 'listening' | 'thinking' | 'speaking'>('idle');
   const [activeSpeakerId, setActiveSpeakerId] = useState<AgentId | null>('manager');
   const [lastRepliedId, setLastRepliedId] = useState<AgentId | null>('manager');
   const [speakerLine, setSpeakerLine] = useState(
-    'Namaste Boss Piyush! Har agent ki apni alag Male / Female awaaz hai. Mic dabao ya neeche likho — turant reply aayega!'
+    isGeminiConnected
+      ? 'Namaste Boss Piyush! Gemini 3.8 Real Human Voice ON hai. Har agent aaram se, normal human speed mein baat karega!'
+      : 'Team Call Ready! Asli human voice ke liye upar button se free Gemini key connect karein (bina key ke phone voice aati hai).'
   );
-  const [voiceEngineUsed, setVoiceEngineUsed] = useState<'gemini' | 'device' | null>(null);
+  const [voiceOutcome, setVoiceOutcome] = useState<SpokenOutcome | null>(null);
   const [userHeard, setUserHeard] = useState('');
   const [typedCmd, setTypedCmd] = useState('');
   const [muted, setMuted] = useState(false);
-  // Don't auto-pop mic permission errors on initial load — user turns on when ready
   const [autoListen, setAutoListen] = useState(false);
   const [error, setError] = useState('');
   const [turnProgress, setTurnProgress] = useState<{ index: number; total: number } | null>(null);
@@ -152,7 +162,7 @@ export const TeamCallOverlay: React.FC<TeamCallOverlayProps> = ({
           setActiveSpeakerId(agentId);
           setTurnProgress({ index, total });
           const ag = agents.find((a) => a.id === agentId);
-          setSpeakerLine(`${ag?.name ?? agentId} turant reply ready kar rahe hain...`);
+          setSpeakerLine(`${ag?.name ?? agentId} apna reply ready kar rahe hain...`);
         },
         shouldStop: () => endedRef.current,
       });
@@ -171,8 +181,8 @@ export const TeamCallOverlay: React.FC<TeamCallOverlayProps> = ({
         setSpeakerLine(msg.text);
         setCallState('speaking');
 
-        const engine = await speakAsAgent(ag, msg.text, settings, mutedRef.current, speedModeRef.current);
-        if (engine === 'gemini' || engine === 'device') setVoiceEngineUsed(engine);
+        const outcome = await speakAsAgent(ag, msg.text, settings, mutedRef.current, speedModeRef.current);
+        if (outcome.engine !== 'muted') setVoiceOutcome(outcome);
       }
 
       setTurnProgress(null);
@@ -184,7 +194,7 @@ export const TeamCallOverlay: React.FC<TeamCallOverlayProps> = ({
           if (!endedRef.current && autoListenRef.current) {
             startListeningRef.current();
           }
-        }, 250);
+        }, 300);
       } else {
         setCallState('idle');
       }
@@ -249,7 +259,7 @@ export const TeamCallOverlay: React.FC<TeamCallOverlayProps> = ({
     startListeningRef.current = startListening;
   }, [startListening]);
 
-  // Quick greeting from AI Manager on join (zero latency via instant voice)
+  // Welcome greeting using REAL GEMINI 3.8 HUMAN VOICE whenever Gemini is connected!
   useEffect(() => {
     let cancelled = false;
     const greet = async () => {
@@ -258,10 +268,18 @@ export const TeamCallOverlay: React.FC<TeamCallOverlayProps> = ({
       setActiveSpeakerId('manager');
       setLastRepliedId('manager');
       setCallState('speaking');
-      const greeting = 'Namaste Boss Piyush! Poori team alag-alag Male aur Female voices ke saath ready hai. Boliye aaj kya banana hai?';
+      const greeting = isGeminiConnected
+        ? 'Namaste Boss Piyush. Poori team call par ready hai. Bataiye, aaj kis Reel par kaam shuru karein?'
+        : 'Namaste Boss Piyush. Team call ready hai. Asli human voice ke liye upar se free Gemini key connect karein.';
       setSpeakerLine(greeting);
-      const engine = await speakAsAgent(mgr, greeting, settings, mutedRef.current, 'instant');
-      if (engine === 'gemini' || engine === 'device') setVoiceEngineUsed(engine);
+      const outcome = await speakAsAgent(
+        mgr,
+        greeting,
+        settings,
+        mutedRef.current,
+        isGeminiConnected ? 'human' : 'fast'
+      );
+      if (!cancelled && outcome.engine !== 'muted') setVoiceOutcome(outcome);
       if (!cancelled && !endedRef.current) {
         setCallState('idle');
       }
@@ -307,30 +325,30 @@ export const TeamCallOverlay: React.FC<TeamCallOverlayProps> = ({
       aria-label="Team Conference Call"
       style={{ padding: 'calc(12px + var(--safe-top)) 12px calc(16px + var(--safe-bottom))', gap: 10 }}
     >
-      {/* Top Call Bar — Single-line clean on 390px */}
+      {/* Top Call Bar — Single-line crisp on 390px */}
       <div className="row-between" style={{ width: '100%', maxWidth: 640, gap: 6, flexWrap: 'nowrap' }}>
         <div className="row gap-2" style={{ minWidth: 0, flex: 1 }}>
           <span className="badge badge-danger" style={{ flexShrink: 0 }}>● LIVE · {participants.length}</span>
           <button
             type="button"
-            className={`badge ${speedMode === 'instant' ? 'badge-info' : 'badge-success'}`}
+            className={`badge ${speedMode === 'human' && isGeminiConnected ? 'badge-success' : 'badge-warning'}`}
             style={{ cursor: 'pointer', flexShrink: 0 }}
             onClick={() => {
-              if (!isGeminiConnected && speedMode === 'instant') {
+              if (!isGeminiConnected) {
                 stopAll();
                 onOpenRealAISetup();
                 return;
               }
-              setSpeedMode((m) => (m === 'instant' ? 'studio' : 'instant'));
+              setSpeedMode((m) => (m === 'human' ? 'fast' : 'human'));
             }}
-            title="Switch between Zero-Wait Instant Voice and Gemini Studio Neural Voice"
+            title="Switch between Real Gemini 3.8 Human Voice and Fast Phone Voice"
           >
-            {speedMode === 'instant' ? <Zap size={11} /> : <Cpu size={11} />}
-            {speedMode === 'instant'
-              ? 'Instant Voice'
-              : voiceEngineUsed === 'gemini'
-                ? 'Studio Neural'
-                : 'Studio Auto'}
+            {speedMode === 'human' && isGeminiConnected ? <Cpu size={11} /> : <Zap size={11} />}
+            {!isGeminiConnected
+              ? 'Setup Human Voice'
+              : speedMode === 'human'
+                ? 'Human Voice ON'
+                : 'Phone Voice'}
           </button>
         </div>
         <button
@@ -371,14 +389,14 @@ export const TeamCallOverlay: React.FC<TeamCallOverlayProps> = ({
             : isThinking
               ? '#fbbf24'
               : isLastSpeaker
-                ? 'rgba(56,189,248,0.55)'
+                ? 'rgba(34,211,238,0.55)'
                 : 'rgba(255,255,255,0.09)';
           const bgCol = isTalking
             ? 'linear-gradient(145deg, rgba(34,197,94,0.18), rgba(14,17,26,0.96))'
             : isThinking
               ? 'linear-gradient(145deg, rgba(251,191,36,0.14), rgba(14,17,26,0.96))'
               : isLastSpeaker
-                ? 'linear-gradient(145deg, rgba(56,189,248,0.11), rgba(14,17,26,0.96))'
+                ? 'linear-gradient(145deg, rgba(34,211,238,0.11), rgba(14,17,26,0.96))'
                 : 'var(--bg-surface)';
 
           return (
@@ -423,8 +441,8 @@ export const TeamCallOverlay: React.FC<TeamCallOverlayProps> = ({
                       padding: '1px 5px',
                       borderRadius: 99,
                       flexShrink: 0,
-                      background: vp.gender === 'female' ? 'rgba(244,114,182,0.18)' : 'rgba(56,189,248,0.18)',
-                      color: vp.gender === 'female' ? '#f9a8d4' : '#7dd3fc',
+                      background: vp.gender === 'female' ? 'rgba(244,114,182,0.18)' : 'rgba(34,211,238,0.18)',
+                      color: vp.gender === 'female' ? '#f9a8d4' : '#67e8f9',
                     }}
                   >
                     {vp.gender === 'female' ? '♀' : '♂'}
@@ -439,7 +457,7 @@ export const TeamCallOverlay: React.FC<TeamCallOverlayProps> = ({
                   style={{
                     fontSize: '0.64rem',
                     fontWeight: 700,
-                    color: isTalking ? '#4ade80' : isThinking ? '#fbbf24' : isLastSpeaker ? '#7dd3fc' : 'var(--text-muted)',
+                    color: isTalking ? '#4ade80' : isThinking ? '#fbbf24' : isLastSpeaker ? '#67e8f9' : 'var(--text-muted)',
                   }}
                 >
                   {isTalking
@@ -459,7 +477,7 @@ export const TeamCallOverlay: React.FC<TeamCallOverlayProps> = ({
         })}
       </div>
 
-      {/* Live Spoken Transcript Box */}
+      {/* Live Spoken Transcript Box + Honest Voice Engine Status */}
       <div
         className="card-compact stack gap-2"
         style={{ width: '100%', maxWidth: 640, background: '#0e111a', border: '1px solid var(--border-default)' }}
@@ -472,12 +490,28 @@ export const TeamCallOverlay: React.FC<TeamCallOverlayProps> = ({
             {callState === 'listening' ? 'Listening...' : callState === 'thinking' ? 'Thinking...' : callState === 'speaking' ? 'Speaking...' : 'Ready'}
           </span>
         </div>
+
+        {/* Honest Real Voice Engine Indicator */}
+        {voiceOutcome && (
+          <div
+            style={{
+              fontSize: '0.67rem',
+              fontWeight: 600,
+              color: voiceOutcome.engine === 'gemini' ? '#86efac' : '#fde68a',
+            }}
+          >
+            {voiceOutcome.engine === 'gemini'
+              ? `🎙 Real Human Voice active (${voiceOutcome.model ?? 'gemini-3.8-flash-lite-tts'})`
+              : `ℹ Calm Phone Voice (${voiceOutcome.reason ?? 'fallback'})`}
+          </div>
+        )}
+
         {userHeard && (
           <div style={{ fontSize: '0.74rem', color: '#fde68a' }}>
             Boss Piyush: “{userHeard}”
           </div>
         )}
-        <div style={{ fontSize: '0.84rem', color: 'var(--text-primary)', lineHeight: 1.48, maxHeight: 82, overflowY: 'auto' }}>
+        <div style={{ fontSize: '0.84rem', color: 'var(--text-primary)', lineHeight: 1.5, maxHeight: 84, overflowY: 'auto' }}>
           {speakerLine}
         </div>
         {error && (

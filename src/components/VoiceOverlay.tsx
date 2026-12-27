@@ -72,10 +72,10 @@ export const VoiceOverlay: React.FC<VoiceOverlayProps> = ({ agent, projectId, on
         setAgentText(reply.text);
         if (!muted) {
           setSpeaking(true);
-          const okGemini = await speakWithGeminiTTS(agent.id, reply.text, settings);
-          if (!okGemini) {
+          const ttsRes = await speakWithGeminiTTS(agent.id, reply.text, settings);
+          if (!ttsRes.played) {
             await speakAsAgentDeviceVoice(agent.id, reply.text, {
-              rateOverride: settings.voiceRate,
+              rateOverride: Math.min(0.96, settings.voiceRate || 0.92),
             });
           }
           setSpeaking(false);

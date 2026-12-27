@@ -294,16 +294,17 @@ export const WarRoomPage: React.FC = () => {
             </p>
             <div className="row-wrap" style={{ justifyContent: 'center', marginTop: 6 }}>
               {[
-                'Give me a quick status update on REEL-001',
-                '@researcher @strategist suggest 3 fresh Reel hooks',
-                '@editor @voice what is blocking final render?',
+                'Sab log report do',
+                'Research tum apna kaam kiye?',
+                'Research complete karo',
+                'Strategist script likho',
               ].map((sample) => (
                 <button
                   key={sample}
                   type="button"
                   className="tab-btn"
                   style={{ fontSize: '0.72rem', padding: '6px 11px' }}
-                  onClick={() => setText(sample)}
+                  onClick={() => handleSend(undefined, sample)}
                 >
                   {sample}
                 </button>
@@ -390,9 +391,28 @@ export const WarRoomPage: React.FC = () => {
         <div ref={bottomRef} />
       </div>
 
-      {/* Composer with @Mention Quick Bar */}
+      {/* Composer with One-Tap Boss Commands & @Mention Bar */}
       <form className="chat-composer" onSubmit={handleSend}>
         <div className="tabs" style={{ marginBottom: 0 }}>
+          {[
+            { label: '⚡ Sab Report', cmd: 'Sab log report do' },
+            { label: '🔍 Research?', cmd: 'Research tum apna kaam kiye?' },
+            { label: '✅ Research Karo', cmd: 'Research complete karo' },
+            { label: '✍️ Script Likho', cmd: 'Strategist script likho' },
+            { label: '🎙 Voice?', cmd: 'Voice recording status batao' },
+            { label: '🛡 Audit Karo', cmd: 'Auditor final audit karo' },
+          ].map((q) => (
+            <button
+              key={q.label}
+              type="button"
+              className="tab-btn"
+              style={{ padding: '4px 10px', fontSize: '0.69rem', borderColor: 'var(--accent-border)', color: 'var(--accent)' }}
+              onClick={() => handleSend(undefined, q.cmd)}
+              disabled={sending}
+            >
+              {q.label}
+            </button>
+          ))}
           {enabledAgents.map((a) => (
             <button
               key={a.id}
@@ -412,8 +432,8 @@ export const WarRoomPage: React.FC = () => {
             rows={1}
             placeholder={
               listening
-                ? 'Listening... speak now'
-                : `Message ${selectedIds.length} agent(s) or use @name...`
+                ? 'Bol rahe ho... sun raha hoon'
+                : 'Likho ya bolo... (@name ya sab)'
             }
             value={text}
             onChange={(e) => setText(e.target.value)}

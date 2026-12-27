@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   Bell,
+  Bot,
   CheckSquare,
   Film,
   FolderKanban,
@@ -215,9 +216,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         <nav className="bottom-nav" aria-label="Primary mobile navigation">
           {[
             { name: 'dashboard' as RouteName, label: 'Home', icon: Home },
-            { name: 'agents' as RouteName, label: 'Agents', icon: Users },
-            { name: 'projects' as RouteName, label: 'Projects', icon: FolderKanban },
-            { name: 'inbox' as RouteName, label: 'Inbox', icon: Inbox, badge: pendingApprovalsCount },
+            { name: 'war_room' as RouteName, label: 'Team', icon: Users },
+            { name: 'agents' as RouteName, label: 'Agents', icon: Bot },
+            { name: 'projects' as RouteName, label: 'Projects', icon: FolderKanban, badge: pendingApprovalsCount },
             { name: 'settings' as RouteName, label: 'Profile', icon: User, badge: unreadNotificationsCount },
           ].map((tab) => {
             const Icon = tab.icon;

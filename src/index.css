@@ -9,7 +9,7 @@
   --bg-surface: #12141a;
   --bg-elevated: #181b23;
   --bg-interactive: #20242e;
-  --bg-glass: rgba(11, 12, 16, 0.96);
+  --bg-glass: #0c0d12;
 
   /* Borders */
   --border-subtle: rgba(255, 255, 255, 0.07);
@@ -256,10 +256,8 @@ img, video {
   z-index: 45;
   height: calc(var(--bottom-nav-height) + var(--safe-bottom));
   padding: 6px 8px calc(6px + var(--safe-bottom));
-  background: rgba(12, 13, 18, 0.92);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border-top: 1px solid var(--border-subtle);
+  background: #0c0d12;
+  border-top: 1px solid var(--border-default);
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   gap: 2px;

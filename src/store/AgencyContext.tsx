@@ -1485,9 +1485,11 @@ export const AgencyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const trimmed = opts.text.trim();
       if (!trimmed) return [];
 
-      // Support @mentions in text (e.g. @Strategist, @Editor, @Manager, @Researcher)
       const lower = trimmed.toLowerCase();
-      const mentioned = agents
+      const wantsEveryone = /\b(sab|sabhi|sabko|all team|everyone|roll call|poori team|puri team|team report)\b/i.test(lower);
+
+      // 1) Explicit @mentions always win
+      const atMentioned = agents
         .filter((a) => {
           if (!a.enabled) return false;
           const shortName = a.name.toLowerCase().replace(/\s+/g, '');
@@ -1496,19 +1498,39 @@ export const AgencyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             lower.includes(`@${a.id}`) ||
             lower.includes(`@${shortName}`) ||
             (firstWord.length >= 4 && lower.includes(`@${firstWord}`)) ||
-            (a.id === 'manager' && lower.includes('@manager')) ||
-            (a.id === 'strategist' && lower.includes('@strategist')) ||
-            (a.id === 'inspector' && lower.includes('@inspector')) ||
-            (a.id === 'planner' && lower.includes('@planner')) ||
-            (a.id === 'auditor' && lower.includes('@auditor')) ||
             (a.id === 'publisher' && lower.includes('@publish'))
           );
         })
         .map((a) => a.id);
 
-      const finalTargets = (mentioned.length > 0 ? mentioned : opts.targetAgentIds).filter((id) =>
-        agents.some((a) => a.id === id && a.enabled)
-      );
+      // 2) Natural-name targeting (so "Research tum apna kaam kiye?" goes directly to Researcher without needing @!)
+      const naturalKeywords: { id: AgentId; pattern: RegExp }[] = [
+        { id: 'manager', pattern: /\b(ai manager|manager)\b/i },
+        { id: 'researcher', pattern: /\b(researcher|research)\b/i },
+        { id: 'strategist', pattern: /\b(strategist|script writer|script)\b/i },
+        { id: 'inspector', pattern: /\b(inspector|qa)\b/i },
+        { id: 'planner', pattern: /\b(planner|blueprint)\b/i },
+        { id: 'creator1', pattern: /\b(creator ?1|creative director|prompt)\b/i },
+        { id: 'creator2', pattern: /\b(creator ?2|asset producer|assets)\b/i },
+        { id: 'voice', pattern: /\b(voice coordinator|voice|recording|audio)\b/i },
+        { id: 'editor', pattern: /\b(video editor|editor|caption|captions|render)\b/i },
+        { id: 'auditor', pattern: /\b(final auditor|auditor|audit)\b/i },
+        { id: 'thumbnail', pattern: /\b(thumbnail|cover)\b/i },
+        { id: 'publisher', pattern: /\b(publishing manager|publisher|publish|hashtag)\b/i },
+        { id: 'growth', pattern: /\b(growth advisor|growth|analytics)\b/i },
+      ];
+
+      const naturalMatched = wantsEveryone
+        ? []
+        : naturalKeywords.filter((k) => k.pattern.test(lower)).map((k) => k.id);
+
+      const finalTargets = (
+        atMentioned.length > 0
+          ? atMentioned
+          : naturalMatched.length > 0
+            ? naturalMatched
+            : opts.targetAgentIds
+      ).filter((id) => agents.some((a) => a.id === id && a.enabled));
 
       if (finalTargets.length === 0) {
         toast('Select at least one enabled agent in the War Room.', 'warning');
@@ -1516,6 +1538,10 @@ export const AgencyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       const project = opts.projectId ? projects.find((p) => p.id === opts.projectId) ?? null : projects[0] ?? null;
+
+      // Detect if Boss is ordering execution ("karo", "kardo", "complete", "likho", "banao", "check karo", "run")
+      const isActionOrder = /\b(karo|kardo|complete|finish|likho|banao|run|check karo|draft|generate|bana do|kar do|update karo|fix karo)\b/i.test(lower);
+      const isQuestionOnly = /\b(kiye|kiya|hua|hui|kya|status|report|batao|bata)\b/i.test(lower) && !/\b(karo|kardo|likho|banao|kar do|bana do|run)\b/i.test(lower);
 
       const ownerMsg: WarRoomMessage = {
         id: makeId('wrm'),
@@ -1541,6 +1567,33 @@ export const AgencyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
         opts.onProgress?.(targetId, i + 1, finalTargets.length);
 
+        let actionConfirmation = '';
+        if (project && isActionOrder && !isQuestionOnly) {
+          const stageMap: Partial<Record<AgentId, PipelineStageKey>> = {
+            researcher: 'research',
+            strategist: 'script',
+            inspector: 'quality_check',
+            planner: 'blueprint',
+            creator1: 'prompts',
+            thumbnail: 'thumbnail',
+            auditor: 'final_audit',
+          };
+          const stage = stageMap[targetId];
+          if (stage) {
+            await runStageAction(project.id, stage);
+            // Also mark matching open task Completed if auto-action succeeded for non-blocked stages
+            if (stage !== 'final_audit' && stage !== 'quality_check') {
+              const related = tasks.find(
+                (t) => t.projectId === project.id && t.assignedAgentId === targetId && t.status !== 'Completed'
+              );
+              if (related) {
+                await updateTaskStatus(related.id, 'Completed', `Executed from Team War Room by Boss Piyush`);
+              }
+            }
+            actionConfirmation = `\n\n✅ Action Executed: "${stage.replace('_', ' ')}" updated in ${project.code}!`;
+          }
+        }
+
         const roomHistoryAsChat: ChatMessage[] = [
           ...priorRoomContext.map((wm) => ({
             id: wm.id,
@@ -1565,20 +1618,21 @@ export const AgencyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
         const res = await generateAgentReply({
           agent,
-          userMessage: `[GROUP WAR ROOM — reply concisely from your specific role perspective]\n${trimmed}`,
+          userMessage: trimmed,
           history: roomHistoryAsChat,
           settings,
           project,
           allTasks: tasks,
           allProjects: projects,
           growthEntries,
+          isGroupRoom: true,
         });
 
         const replyMsg: WarRoomMessage = {
           id: makeId('wrm'),
           sender: 'agent',
           agentId: targetId,
-          text: res.text,
+          text: `${res.text}${actionConfirmation}`,
           source: res.source,
           providerLabel: res.providerLabel,
           projectId: project?.id ?? null,
@@ -1594,7 +1648,7 @@ export const AgencyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       return replies;
     },
-    [agents, projects, warRoomMessages, settings, tasks, growthEntries, toast, logActivity]
+    [agents, projects, warRoomMessages, settings, tasks, growthEntries, toast, logActivity, runStageAction, updateTaskStatus]
   );
 
   const clearWarRoom = useCallback(async () => {

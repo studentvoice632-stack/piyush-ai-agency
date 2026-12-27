@@ -52,6 +52,8 @@ export const WarRoomPage: React.FC = () => {
   const [selectedIds, setSelectedIds] = useState<AgentId[]>(() =>
     enabledAgents.map((a) => a.id)
   );
+  // STRICT 1-SPEAKER LOCK in Group Chat too — never flood 10-13 replies unless Boss asks everyone!
+  const [focusedAgentId, setFocusedAgentId] = useState<AgentId>('manager');
   const [activePreset, setActivePreset] = useState<string>('all');
   const [projectId, setProjectId] = useState<string>(projects[0]?.id ?? '');
   const [text, setText] = useState('');
@@ -99,6 +101,7 @@ export const WarRoomPage: React.FC = () => {
   };
 
   const insertMention = (id: AgentId) => {
+    setFocusedAgentId(id);
     const tag = `@${id}`;
     setText((prev) => (prev.includes(tag) ? prev : `${prev ? `${prev} ` : ''}${tag} `));
   };
@@ -107,19 +110,16 @@ export const WarRoomPage: React.FC = () => {
     e?.preventDefault();
     const msg = (voiceText ?? text).trim();
     if (!msg || sending) return;
-    if (selectedIds.length === 0 && !msg.includes('@')) {
-      toast('Select at least one agent or use @mention.', 'warning');
-      return;
-    }
 
     stopRef.current = false;
     setSending(true);
     setText('');
 
     try {
-      await sendWarRoomMessage({
+      const replies = await sendWarRoomMessage({
         text: msg,
-        targetAgentIds: selectedIds,
+        targetAgentIds: selectedIds.length > 0 ? selectedIds : enabledAgents.map((a) => a.id),
+        focusedAgentId,
         projectId: projectId || null,
         isVoiceTranscript: !!voiceText,
         onProgress: (agentId, index, total) => {
@@ -128,6 +128,9 @@ export const WarRoomPage: React.FC = () => {
         },
         shouldStop: () => stopRef.current,
       });
+      if (replies.length === 1 && replies[0].agentId) {
+        setFocusedAgentId(replies[0].agentId);
+      }
     } finally {
       setSending(false);
       setProgress(null);
@@ -280,7 +283,40 @@ export const WarRoomPage: React.FC = () => {
           </button>
         )}
 
-        {/* Preset Group Tabs */}
+        {/* 1-to-1 Speaker Lock Bar — Sirf selected agent sunega! */}
+        <div className="stack gap-1">
+          <div className="row-between" style={{ fontSize: '0.7rem', color: '#67e8f9', fontWeight: 700 }}>
+            <span>🔒 Sirf sun rahe hain: <strong style={{ color: '#fff' }}>{agents.find((a) => a.id === focusedAgentId)?.name ?? 'AI Manager'}</strong></span>
+            <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>Sabse poochne ke liye likho "sab report do"</span>
+          </div>
+          <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 3 }}>
+            {enabledAgents.map((a) => {
+              const locked = focusedAgentId === a.id;
+              return (
+                <button
+                  key={a.id}
+                  type="button"
+                  onClick={() => setFocusedAgentId(a.id)}
+                  style={{
+                    flexShrink: 0,
+                    padding: '5px 10px',
+                    borderRadius: 99,
+                    fontSize: '0.71rem',
+                    fontWeight: locked ? 700 : 500,
+                    border: `1px solid ${locked ? '#22d3ee' : 'rgba(255,255,255,0.1)'}`,
+                    background: locked ? 'rgba(34,211,238,0.18)' : 'rgba(255,255,255,0.04)',
+                    color: locked ? '#67e8f9' : 'var(--text-secondary)',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {locked ? '🔒 ' : ''}{a.name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Preset Group Tabs (used only when Boss explicitly asks "sab report do") */}
         <div className="tabs" style={{ marginBottom: 0 }}>
           {PRESETS.map((p) => (
             <button

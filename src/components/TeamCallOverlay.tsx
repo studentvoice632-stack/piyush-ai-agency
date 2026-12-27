@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Cpu,
+  Lock,
   Mic,
   MicOff,
   PhoneOff,
@@ -45,26 +46,22 @@ async function speakAsAgent(
 ): Promise<SpokenOutcome> {
   if (muted) return { engine: 'muted' };
 
-  // Never read raw error JSON or stack traces aloud
   const safeText =
     /^\s*⚠️/.test(rawText) || /HTTP\s*(503|429|404)|UNAVAILABLE|\{\s*"error"/i.test(rawText)
       ? 'Boss, AI server abhi thoda busy hai. Ek baar phir boliye.'
       : rawText;
 
-  // REAL HUMAN VOICE (Gemini 3.8 Flash-Lite TTS / Flash TTS with calm human style!)
   if (speedMode === 'human') {
     const res = await speakWithGeminiTTS(agent.id, safeText, settings);
     if (res.played) {
       return { engine: 'gemini', model: res.model };
     }
-    // Honest fallback to calm, pitch-1.0 relaxed device voice
     await speakAsAgentDeviceVoice(agent.id, safeText, {
       rateOverride: Math.min(0.96, settings.voiceRate || 0.92),
     });
     return { engine: 'device', reason: res.reason };
   }
 
-  // Fast device voice (still calm normal speed, pitch strictly 1.0)
   await speakAsAgentDeviceVoice(agent.id, safeText, {
     rateOverride: Math.min(0.96, settings.voiceRate || 0.92),
   });
@@ -83,15 +80,14 @@ export const TeamCallOverlay: React.FC<TeamCallOverlayProps> = ({
   const isRealAI = settings.operatingMode === 'real_ai' && !!activeProvider;
   const isGeminiConnected = isRealAI && activeProvider?.id === 'gemini';
 
-  // DEFAULT to REAL GEMINI 3.8 HUMAN VOICE whenever Gemini is connected!
+  // Speaker Lock — ONLY this 1 agent listens & replies unless Boss taps another or says "sab"!
+  const [lockedAgentId, setLockedAgentId] = useState<AgentId>('manager');
   const [speedMode, setSpeedMode] = useState<'human' | 'fast'>(isGeminiConnected ? 'human' : 'fast');
   const [callState, setCallState] = useState<'idle' | 'listening' | 'thinking' | 'speaking'>('idle');
   const [activeSpeakerId, setActiveSpeakerId] = useState<AgentId | null>('manager');
   const [lastRepliedId, setLastRepliedId] = useState<AgentId | null>('manager');
   const [speakerLine, setSpeakerLine] = useState(
-    isGeminiConnected
-      ? 'Namaste Boss Piyush! Gemini 3.8 Real Human Voice ON hai. Har agent aaram se, normal human speed mein baat karega!'
-      : 'Team Call Ready! Asli human voice ke liye upar button se free Gemini key connect karein (bina key ke phone voice aati hai).'
+    'Namaste Boss Piyush! Jis agent se baat karni hai uske card par TAP karke LOCK karo — sirf wahi 1 dhyan se sunega aur jawab dega!'
   );
   const [voiceOutcome, setVoiceOutcome] = useState<SpokenOutcome | null>(null);
   const [userHeard, setUserHeard] = useState('');
@@ -106,6 +102,7 @@ export const TeamCallOverlay: React.FC<TeamCallOverlayProps> = ({
   const mutedRef = useRef(muted);
   const autoListenRef = useRef(autoListen);
   const speedModeRef = useRef(speedMode);
+  const lockedRef = useRef(lockedAgentId);
 
   useEffect(() => {
     mutedRef.current = muted;
@@ -118,6 +115,10 @@ export const TeamCallOverlay: React.FC<TeamCallOverlayProps> = ({
   useEffect(() => {
     speedModeRef.current = speedMode;
   }, [speedMode]);
+
+  useEffect(() => {
+    lockedRef.current = lockedAgentId;
+  }, [lockedAgentId]);
 
   const stopAll = useCallback(() => {
     endedRef.current = true;
@@ -140,6 +141,16 @@ export const TeamCallOverlay: React.FC<TeamCallOverlayProps> = ({
 
   const startListeningRef = useRef<() => void>(() => undefined);
 
+  const handleLockAgent = (ag: AgentConfig) => {
+    stopSpeaking();
+    stopGeminiAudio();
+    setLockedAgentId(ag.id);
+    setActiveSpeakerId(ag.id);
+    setCallState('idle');
+    setError('');
+    setSpeakerLine(`🔒 Ab sirf ${ag.name} sun rahe hain! Jo bhi bologe, seedha ${ag.name} jawab denge — koi aur beech mein nahi bolega.`);
+  };
+
   const runTurn = useCallback(
     async (utterance: string, fromVoice: boolean) => {
       const cleaned = utterance.trim();
@@ -154,7 +165,8 @@ export const TeamCallOverlay: React.FC<TeamCallOverlayProps> = ({
 
       const replies = await sendWarRoomMessage({
         text: cleaned,
-        targetAgentIds: selectedAgentIds.length > 0 ? selectedAgentIds : ['manager', 'researcher', 'strategist', 'editor'],
+        targetAgentIds: selectedAgentIds.length > 0 ? selectedAgentIds : ['manager'],
+        focusedAgentId: lockedRef.current,
         projectId,
         isVoiceTranscript: fromVoice,
         onProgress: (agentId, index, total) => {
@@ -162,12 +174,18 @@ export const TeamCallOverlay: React.FC<TeamCallOverlayProps> = ({
           setActiveSpeakerId(agentId);
           setTurnProgress({ index, total });
           const ag = agents.find((a) => a.id === agentId);
-          setSpeakerLine(`${ag?.name ?? agentId} apna reply ready kar rahe hain...`);
+          setSpeakerLine(`${ag?.name ?? agentId} sun kar jawab ready kar rahe hain...`);
         },
         shouldStop: () => endedRef.current,
       });
 
       if (endedRef.current) return;
+
+      // Auto-lock to the exact agent who replied when it's a 1-on-1 response
+      // so follow-ups ("haan", "thoda aur batao", "chhota karo") go right back to THEM!
+      if (replies.length === 1 && replies[0].agentId) {
+        setLockedAgentId(replies[0].agentId);
+      }
 
       for (let i = 0; i < replies.length; i++) {
         if (endedRef.current) break;
@@ -205,7 +223,7 @@ export const TeamCallOverlay: React.FC<TeamCallOverlayProps> = ({
   const startListening = useCallback(() => {
     setError('');
     if (!caps.speechRecognition) {
-      setError('Hands-free mic browser mein supported nahi hai — neeche box mein likhkar bhejo, team bolkar reply degi!');
+      setError('Hands-free mic browser mein supported nahi hai — neeche box mein likhkar bhejo!');
       setCallState('idle');
       return;
     }
@@ -259,7 +277,7 @@ export const TeamCallOverlay: React.FC<TeamCallOverlayProps> = ({
     startListeningRef.current = startListening;
   }, [startListening]);
 
-  // Welcome greeting using REAL GEMINI 3.8 HUMAN VOICE whenever Gemini is connected!
+  // Welcome greeting from AI Manager only
   useEffect(() => {
     let cancelled = false;
     const greet = async () => {
@@ -268,9 +286,7 @@ export const TeamCallOverlay: React.FC<TeamCallOverlayProps> = ({
       setActiveSpeakerId('manager');
       setLastRepliedId('manager');
       setCallState('speaking');
-      const greeting = isGeminiConnected
-        ? 'Namaste Boss Piyush. Poori team call par ready hai. Bataiye, aaj kis Reel par kaam shuru karein?'
-        : 'Namaste Boss Piyush. Team call ready hai. Asli human voice ke liye upar se free Gemini key connect karein.';
+      const greeting = 'Namaste Boss Piyush. Main sun raha hoon. Jis agent se baat karni hai uska card tap kijiye, sirf wahi jawab dega.';
       setSpeakerLine(greeting);
       const outcome = await speakAsAgent(
         mgr,
@@ -314,7 +330,8 @@ export const TeamCallOverlay: React.FC<TeamCallOverlayProps> = ({
     runTurn(t, false);
   };
 
-  const activeAgent = agents.find((a) => a.id === activeSpeakerId) ?? agents[0];
+  const lockedAgent = agents.find((a) => a.id === lockedAgentId) ?? agents[0];
+  const activeAgent = agents.find((a) => a.id === activeSpeakerId) ?? lockedAgent;
   const activeVoice = getAgentVoiceProfile(activeAgent.id);
   const participants = agents.filter((a) => selectedAgentIds.includes(a.id));
 
@@ -323,7 +340,7 @@ export const TeamCallOverlay: React.FC<TeamCallOverlayProps> = ({
       className="voice-overlay"
       role="dialog"
       aria-label="Team Conference Call"
-      style={{ padding: 'calc(12px + var(--safe-top)) 12px calc(16px + var(--safe-bottom))', gap: 10 }}
+      style={{ padding: 'calc(12px + var(--safe-top)) 12px calc(16px + var(--safe-bottom))', gap: 9 }}
     >
       {/* Top Call Bar — Single-line crisp on 390px */}
       <div className="row-between" style={{ width: '100%', maxWidth: 640, gap: 6, flexWrap: 'nowrap' }}>
@@ -341,7 +358,6 @@ export const TeamCallOverlay: React.FC<TeamCallOverlayProps> = ({
               }
               setSpeedMode((m) => (m === 'human' ? 'fast' : 'human'));
             }}
-            title="Switch between Real Gemini 3.8 Human Voice and Fast Phone Voice"
           >
             {speedMode === 'human' && isGeminiConnected ? <Cpu size={11} /> : <Zap size={11} />}
             {!isGeminiConnected
@@ -364,13 +380,43 @@ export const TeamCallOverlay: React.FC<TeamCallOverlayProps> = ({
         </button>
       </div>
 
+      {/* Clear 1-to-1 Lock Banner */}
+      <div
+        className="row-between"
+        style={{
+          width: '100%',
+          maxWidth: 640,
+          background: 'rgba(34,211,238,0.1)',
+          border: '1px solid rgba(34,211,238,0.34)',
+          borderRadius: 10,
+          padding: '6px 10px',
+          fontSize: '0.73rem',
+          gap: 6,
+        }}
+      >
+        <span className="row gap-2" style={{ color: '#67e8f9', fontWeight: 700, minWidth: 0 }}>
+          <Lock size={12} style={{ flexShrink: 0 }} />
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            Sirf sun rahe hain: <strong style={{ color: '#fff' }}>{lockedAgent.name}</strong>
+          </span>
+        </span>
+        <button
+          type="button"
+          style={{ fontSize: '0.67rem', color: '#fbbf24', fontWeight: 700, flexShrink: 0 }}
+          onClick={() => runTurn('Sab report do', false)}
+          disabled={callState === 'thinking'}
+        >
+          Sabse pucho
+        </button>
+      </div>
+
       {/* Distinct Male/Female Rectangular Zoom / Meet-Style Grid */}
       <div
         style={{
           width: '100%',
           maxWidth: 640,
           flex: 1,
-          minHeight: 160,
+          minHeight: 150,
           overflowY: 'auto',
           display: 'grid',
           gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
@@ -381,6 +427,7 @@ export const TeamCallOverlay: React.FC<TeamCallOverlayProps> = ({
       >
         {participants.map((ag) => {
           const vp = getAgentVoiceProfile(ag.id);
+          const isLocked = lockedAgentId === ag.id;
           const isTalking = activeSpeakerId === ag.id && callState === 'speaking';
           const isThinking = activeSpeakerId === ag.id && callState === 'thinking';
           const isLastSpeaker = lastRepliedId === ag.id && callState === 'idle';
@@ -388,34 +435,32 @@ export const TeamCallOverlay: React.FC<TeamCallOverlayProps> = ({
             ? '#22c55e'
             : isThinking
               ? '#fbbf24'
-              : isLastSpeaker
-                ? 'rgba(34,211,238,0.55)'
+              : isLocked
+                ? '#22d3ee'
                 : 'rgba(255,255,255,0.09)';
           const bgCol = isTalking
-            ? 'linear-gradient(145deg, rgba(34,197,94,0.18), rgba(14,17,26,0.96))'
+            ? 'linear-gradient(145deg, rgba(34,197,94,0.2), rgba(14,17,26,0.96))'
             : isThinking
-              ? 'linear-gradient(145deg, rgba(251,191,36,0.14), rgba(14,17,26,0.96))'
-              : isLastSpeaker
-                ? 'linear-gradient(145deg, rgba(34,211,238,0.11), rgba(14,17,26,0.96))'
+              ? 'linear-gradient(145deg, rgba(251,191,36,0.16), rgba(14,17,26,0.96))'
+              : isLocked
+                ? 'linear-gradient(145deg, rgba(34,211,238,0.15), rgba(14,17,26,0.96))'
                 : 'var(--bg-surface)';
 
           return (
             <button
               key={ag.id}
               type="button"
-              onClick={() => {
-                setTypedCmd(`${ag.name} apna status batao`);
-              }}
+              onClick={() => handleLockAgent(ag)}
               style={{
                 background: bgCol,
-                border: `1.5px solid ${borderCol}`,
+                border: `${isLocked || isTalking ? '2px' : '1px'} solid ${borderCol}`,
                 borderRadius: 12,
                 padding: '9px 11px',
                 display: 'flex',
                 flexDirection: 'column',
                 justifyContent: 'space-between',
                 gap: 5,
-                minHeight: 78,
+                minHeight: 76,
                 textAlign: 'left',
                 transition: 'all 180ms ease',
               }}
@@ -426,7 +471,7 @@ export const TeamCallOverlay: React.FC<TeamCallOverlayProps> = ({
                     style={{
                       fontWeight: 700,
                       fontSize: '0.84rem',
-                      color: isTalking ? '#86efac' : '#f8fafc',
+                      color: isTalking ? '#86efac' : isLocked ? '#67e8f9' : '#f8fafc',
                       whiteSpace: 'nowrap',
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',
@@ -455,18 +500,18 @@ export const TeamCallOverlay: React.FC<TeamCallOverlayProps> = ({
               <div className="row-between" style={{ width: '100%', gap: 4 }}>
                 <span
                   style={{
-                    fontSize: '0.64rem',
+                    fontSize: '0.63rem',
                     fontWeight: 700,
-                    color: isTalking ? '#4ade80' : isThinking ? '#fbbf24' : isLastSpeaker ? '#67e8f9' : 'var(--text-muted)',
+                    color: isTalking ? '#4ade80' : isThinking ? '#fbbf24' : isLocked ? '#22d3ee' : isLastSpeaker ? '#94a3b8' : 'var(--text-muted)',
                   }}
                 >
                   {isTalking
                     ? '● BOL RAHE HAIN'
                     : isThinking
-                      ? '● Soch rahe...'
-                      : isLastSpeaker
-                        ? '● Replied'
-                        : '○ Ready'}
+                      ? '● Sun rahe...'
+                      : isLocked
+                        ? '🔒 LOCKED'
+                        : 'Tap to talk'}
                 </span>
                 <span style={{ fontSize: '0.6rem', color: 'var(--text-muted)' }}>
                   {vp.gender === 'female' ? 'Female' : 'Male'}
@@ -477,7 +522,7 @@ export const TeamCallOverlay: React.FC<TeamCallOverlayProps> = ({
         })}
       </div>
 
-      {/* Live Spoken Transcript Box + Honest Voice Engine Status */}
+      {/* Live Spoken Transcript Box */}
       <div
         className="card-compact stack gap-2"
         style={{ width: '100%', maxWidth: 640, background: '#0e111a', border: '1px solid var(--border-default)' }}
@@ -491,7 +536,6 @@ export const TeamCallOverlay: React.FC<TeamCallOverlayProps> = ({
           </span>
         </div>
 
-        {/* Honest Real Voice Engine Indicator */}
         {voiceOutcome && (
           <div
             style={{
@@ -528,7 +572,7 @@ export const TeamCallOverlay: React.FC<TeamCallOverlayProps> = ({
           <input
             className="input"
             style={{ minHeight: 42, fontSize: '0.84rem' }}
-            placeholder="Command likho: Strategist script banao / Sab report do..."
+            placeholder={`${lockedAgent.name} se baat karo...`}
             value={typedCmd}
             onChange={(e) => setTypedCmd(e.target.value)}
           />

@@ -127,6 +127,7 @@ interface AgencyContextValue {
   sendWarRoomMessage: (opts: {
     text: string;
     targetAgentIds: AgentId[];
+    focusedAgentId?: AgentId | null;
     projectId?: string | null;
     isVoiceTranscript?: boolean;
     onProgress?: (agentId: AgentId, index: number, total: number) => void;
@@ -1739,6 +1740,7 @@ export const AgencyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     async (opts: {
       text: string;
       targetAgentIds: AgentId[];
+      focusedAgentId?: AgentId | null;
       projectId?: string | null;
       isVoiceTranscript?: boolean;
       onProgress?: (agentId: AgentId, index: number, total: number) => void;
@@ -1748,7 +1750,10 @@ export const AgencyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!trimmed) return [];
 
       const lower = trimmed.toLowerCase();
-      const wantsEveryone = /\b(sab|sabhi|sabko|all team|everyone|roll call|poori team|puri team|team report)\b/i.test(lower);
+      // Only let all agents reply when Boss EXPLICITLY asks the whole group
+      const wantsEveryone =
+        /\b(sab|sabhi|sabko|sablog|all team|everyone|roll call|poori team|puri team|team report|all agents|poora team|pura team)\b/i.test(lower) ||
+        /(सब\s*लोग|सभी|सबको|पूरी\s*टीम|सब\s*बताओ)/.test(trimmed);
 
       // 1) Explicit @mentions always win
       const atMentioned = agents
@@ -1765,34 +1770,52 @@ export const AgencyProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         })
         .map((a) => a.id);
 
-      // 2) Natural-name targeting (so "Research tum apna kaam kiye?" goes directly to Researcher without needing @!)
+      // 2) Natural-name targeting — BOTH English/Hinglish AND Hindi Devanagari!
       const naturalKeywords: { id: AgentId; pattern: RegExp }[] = [
-        { id: 'manager', pattern: /\b(ai manager|manager)\b/i },
-        { id: 'researcher', pattern: /\b(researcher|research)\b/i },
-        { id: 'strategist', pattern: /\b(strategist|script writer|script)\b/i },
-        { id: 'inspector', pattern: /\b(inspector|qa)\b/i },
-        { id: 'planner', pattern: /\b(planner|blueprint)\b/i },
-        { id: 'creator1', pattern: /\b(creator ?1|creative director|prompt)\b/i },
-        { id: 'creator2', pattern: /\b(creator ?2|asset producer|assets)\b/i },
-        { id: 'voice', pattern: /\b(voice coordinator|voice|recording|audio)\b/i },
-        { id: 'editor', pattern: /\b(video editor|editor|caption|captions|render)\b/i },
-        { id: 'auditor', pattern: /\b(final auditor|auditor|audit)\b/i },
-        { id: 'thumbnail', pattern: /\b(thumbnail|cover)\b/i },
-        { id: 'publisher', pattern: /\b(publishing manager|publisher|publish|hashtag)\b/i },
-        { id: 'growth', pattern: /\b(growth advisor|growth|analytics)\b/i },
+        { id: 'manager', pattern: /\b(ai manager|manager|head|boss ka assistant)\b|(मैनेजर|मेनेजर)/i },
+        { id: 'researcher', pattern: /\b(researcher|research|risarch)\b|(रिसर्च|रिसर्चर)/i },
+        { id: 'strategist', pattern: /\b(strategist|script writer|script|skript)\b|(स्ट्रेटजिस्ट|स्क्रिप्ट|राइटर|कंटेंट)/i },
+        { id: 'inspector', pattern: /\b(inspector|quality check|qa)\b|(इंस्पेक्टर|क्वालिटी|चेक)/i },
+        { id: 'planner', pattern: /\b(planner|blueprint|plan)\b|(प्लानर|ब्लूप्रिंट|प्लान)/i },
+        { id: 'creator1', pattern: /\b(creator ?1|creative director|prompt|prompts)\b|(क्रिएटर\s*1|क्रिएटर\s*वन|डायरेक्टर|प्रॉम्प्ट)/i },
+        { id: 'creator2', pattern: /\b(creator ?2|asset producer|assets|image)\b|(क्रिएटर\s*2|क्रिएटर\s*टू|इमेज|फोटो)/i },
+        { id: 'voice', pattern: /\b(voice coordinator|voice|recording|audio|awaaz|awaz)\b|(वॉइस|आवाज़|आवाज|रिकॉर्डिंग|ऑडियो)/i },
+        { id: 'editor', pattern: /\b(video editor|editor|caption|captions|render|editing)\b|(एडिटर|एडिटिंग|कैप्शन|वीडियो\s*एडिटर)/i },
+        { id: 'auditor', pattern: /\b(final auditor|auditor|audit)\b|(ऑडिटर|ऑडिट)/i },
+        { id: 'thumbnail', pattern: /\b(thumbnail|cover|poster)\b|(थंबनेल|कवर|पोस्टर)/i },
+        { id: 'publisher', pattern: /\b(publishing manager|publisher|publish|hashtag|upload)\b|(पब्लिश|पब्लिशर|हैशटैग|अपलोड)/i },
+        { id: 'growth', pattern: /\b(growth advisor|growth|analytics|views)\b|(ग्रोथ|एनालिटिक्स|व्यूज)/i },
       ];
 
       const naturalMatched = wantsEveryone
         ? []
-        : naturalKeywords.filter((k) => k.pattern.test(lower)).map((k) => k.id);
+        : naturalKeywords
+            .filter((k) => k.pattern.test(trimmed))
+            .map((k) => k.id);
 
-      const finalTargets = (
-        atMentioned.length > 0
-          ? atMentioned
-          : naturalMatched.length > 0
-            ? naturalMatched
-            : opts.targetAgentIds
-      ).filter((id) => agents.some((a) => a.id === id && a.enabled));
+      // Keep enabled list safe
+      const enabledIds = agents.filter((a) => a.enabled).map((a) => a.id);
+
+      // STRICT 1-SPEAKER DEFAULT RULE:
+      // Never dump 10-13 replies unless Boss explicitly asked everyone or @mentioned multiple!
+      let finalTargets: AgentId[];
+      if (wantsEveryone) {
+        finalTargets = (opts.targetAgentIds.length > 0 ? opts.targetAgentIds : enabledIds).filter((id) =>
+          enabledIds.includes(id)
+        );
+      } else if (atMentioned.length > 0) {
+        finalTargets = atMentioned;
+      } else if (naturalMatched.length > 0) {
+        // If user says 1 agent name, ONLY that 1 replies. If multiple named, max 2 unless "sab".
+        finalTargets = naturalMatched.slice(0, 2).filter((id) => enabledIds.includes(id));
+      } else if (opts.focusedAgentId && enabledIds.includes(opts.focusedAgentId)) {
+        // Reply STRICTLY from the agent Piyush tapped/locked onto!
+        finalTargets = [opts.focusedAgentId];
+      } else {
+        // Default single point of contact: AI Manager (never spam 13 agents!)
+        const fallback = enabledIds.includes('manager') ? 'manager' : enabledIds[0];
+        finalTargets = fallback ? [fallback] : [];
+      }
 
       if (finalTargets.length === 0) {
         toast('Select at least one enabled agent in the War Room.', 'warning');

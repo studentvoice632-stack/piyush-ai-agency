@@ -118,12 +118,23 @@ export async function listAvailableGeminiModels(provider: AIProviderConfig): Pro
   return Array.from(new Set(valid)).sort((a, b) => rank(b) - rank(a));
 }
 
+const FALLBACK_GEMINI_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-2.5-flash-lite',
+  'gemini-3.8-flash',
+  'gemini-2.5-flash',
+];
+
+let cachedHealthyGeminiModel: string | null = null;
+
 async function callGeminiOnce(
   provider: AIProviderConfig,
   modelName: string,
   systemPrompt: string,
   history: ChatMessage[],
-  userPrompt: string
+  userPrompt: string,
+  maxOutputTokens = 700,
+  timeoutMs = 7000
 ): Promise<{ ok: true; text: string } | { ok: false; status: number; errText: string }> {
   const url = `${provider.baseUrl.replace(/\/$/, '')}/models/${encodeURIComponent(
     modelName
@@ -132,7 +143,7 @@ async function callGeminiOnce(
   const contents = [
     ...history
       .filter((m) => m.sender !== 'system')
-      .slice(-8)
+      .slice(-6)
       .map((m) => ({
         role: m.sender === 'owner' ? 'user' : 'model',
         parts: [{ text: m.text }],
@@ -140,54 +151,89 @@ async function callGeminiOnce(
     { role: 'user', parts: [{ text: userPrompt }] },
   ];
 
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: systemPrompt }] },
-      contents,
-      generationConfig: { temperature: 0.7, maxOutputTokens: 1024 },
-    }),
-  });
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents,
+        generationConfig: { temperature: 0.72, maxOutputTokens },
+      }),
+    });
 
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    return { ok: false, status: res.status, errText: errText.slice(0, 260) || res.statusText };
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      return { ok: false, status: res.status, errText: errText.slice(0, 260) || res.statusText };
+    }
+    const data = (await res.json()) as {
+      candidates?: { content?: { parts?: { text?: string }[] } }[];
+    };
+    const out = data.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!out) return { ok: false, status: 502, errText: 'Empty response from Gemini.' };
+    return { ok: true, text: out.trim() };
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      return { ok: false, status: 504, errText: 'Request timed out — server slow' };
+    }
+    return { ok: false, status: 0, errText: err instanceof Error ? err.message : 'Network error' };
+  } finally {
+    window.clearTimeout(timer);
   }
-  const data = (await res.json()) as {
-    candidates?: { content?: { parts?: { text?: string }[] } }[];
-  };
-  const out = data.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!out) throw new Error('Gemini returned an empty response.');
-  return { ok: true, text: out.trim() };
 }
 
 async function callGemini(
   provider: AIProviderConfig,
   systemPrompt: string,
   history: ChatMessage[],
-  userPrompt: string
+  userPrompt: string,
+  isFastChat = false
 ): Promise<{ text: string; usedModel: string }> {
-  const first = await callGeminiOnce(provider, provider.model.trim(), systemPrompt, history, userPrompt);
+  const configured = provider.model.trim();
+  const primary = cachedHealthyGeminiModel || configured;
+  const maxTokens = isFastChat ? 260 : 1024;
+  const timeoutMs = isFastChat ? 6500 : 14000;
+
+  const first = await callGeminiOnce(provider, primary, systemPrompt, history, userPrompt, maxTokens, timeoutMs);
   if (first.ok) {
-    return { text: first.text, usedModel: provider.model.trim() };
+    cachedHealthyGeminiModel = primary;
+    return { text: first.text, usedModel: primary };
   }
 
-  // Self-heal HTTP 404 (retired/invalid model name) by discovering active models automatically
-  if (first.status === 404) {
-    const candidates = await listAvailableGeminiModels(provider).catch(() => []);
-    for (const alt of candidates.slice(0, 4)) {
-      if (alt === provider.model.trim()) continue;
-      const retry = await callGeminiOnce(provider, alt, systemPrompt, history, userPrompt);
+  // Auto-heal HTTP 404 (retired), 429 (quota spike), 503 (high demand), or 504 (slow timeout)
+  if (first.status === 404 || first.status === 429 || first.status === 503 || first.status === 504) {
+    const discovered =
+      first.status === 404
+        ? await listAvailableGeminiModels(provider).catch(() => FALLBACK_GEMINI_MODELS)
+        : FALLBACK_GEMINI_MODELS;
+
+    const retryList = Array.from(new Set([configured, ...discovered])).filter((m) => m && m !== primary);
+    for (const alt of retryList.slice(0, 3)) {
+      const retry = await callGeminiOnce(provider, alt, systemPrompt, history, userPrompt, maxTokens, isFastChat ? 5500 : 12000);
       if (retry.ok) {
+        cachedHealthyGeminiModel = alt;
         return { text: retry.text, usedModel: alt };
       }
     }
-    const hint = candidates.length > 0 ? ` Available models: ${candidates.slice(0, 5).join(', ')}` : '';
-    throw new Error(`Gemini model "${provider.model}" not found (404).${hint}`);
+
+    if (first.status === 503 || first.status === 504) {
+      throw new Error('Gemini servers abhi high-demand/busy hain (503). Kuch second baad phir try kijiye.');
+    }
+    if (first.status === 429) {
+      throw new Error('Gemini free-tier limit thodi der ke liye full hai (429). 30–60 sec baad retry karein.');
+    }
+    const hint = discovered.length > 0 ? ` Available: ${discovered.slice(0, 4).join(', ')}` : '';
+    throw new Error(`Gemini model "${configured}" not found (404).${hint}`);
   }
 
-  throw new Error(`Gemini HTTP ${first.status}: ${first.errText}`);
+  if (first.status === 401 || first.status === 403) {
+    throw new Error('Gemini API key invalid ya unauthorized hai. Owner Settings mein nayi key lagaiye.');
+  }
+
+  throw new Error(`Gemini HTTP ${first.status}: ${first.errText.replace(/\{[\s\S]*\}/, '').trim() || 'Server unavailable'}`);
 }
 
 async function callOpenAICompatible(
@@ -517,7 +563,7 @@ export async function generateAgentReply(req: AgentReplyRequest): Promise<AgentR
     let text: string;
     let modelUsed = provider.model;
     if (provider.id === 'gemini') {
-      const res = await callGemini(provider, fullSystemPrompt, history, fullUserMessage);
+      const res = await callGemini(provider, fullSystemPrompt, history, fullUserMessage, Boolean(req.isGroupRoom));
       text = res.text;
       modelUsed = res.usedModel;
     } else {
@@ -529,11 +575,12 @@ export async function generateAgentReply(req: AgentReplyRequest): Promise<AgentR
       text,
     };
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Unknown provider error';
+    const rawMsg = err instanceof Error ? err.message : 'Unknown provider error';
+    const cleanMsg = rawMsg.replace(/\{[\s\S]*\}/g, '').replace(/\s{2,}/g, ' ').trim() || 'AI server temporary unavailable.';
     return {
       source: 'system',
-      error: msg,
-      text: `⚠️ ${provider.label} request failed:\n${msg}\n\nNo fake response was generated. Check your API key, free-tier quota, CORS settings, or internet connection.`,
+      error: cleanMsg,
+      text: `⚠️ ${cleanMsg}\n(Real AI server busy hone par maine fake jawab nahi banaya — kuch second baad phir try karein.)`,
     };
   }
 }

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'piyush-ai-agency-v7';
+const CACHE_NAME = 'piyush-ai-agency-v8';
 const APP_SHELL = [
   './',
   './index.html',

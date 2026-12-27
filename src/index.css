@@ -4,39 +4,40 @@
    ========================================================================== */
 
 :root {
-  /* Core Surfaces */
-  --bg-base: #0a0b0e;
-  --bg-surface: #12141a;
-  --bg-elevated: #181b23;
-  --bg-interactive: #20242e;
-  --bg-glass: #0c0d12;
+  /* Core Surfaces — Deep Velvet Midnight Obsidian */
+  --bg-base: #06070c;
+  --bg-surface: #0e111b;
+  --bg-elevated: #141928;
+  --bg-interactive: #1c2235;
+  --bg-glass: #090b12;
 
   /* Borders */
-  --border-subtle: rgba(255, 255, 255, 0.07);
-  --border-default: rgba(255, 255, 255, 0.11);
-  --border-strong: rgba(255, 255, 255, 0.18);
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-default: rgba(255, 255, 255, 0.13);
+  --border-strong: rgba(251, 191, 36, 0.28);
 
   /* Text */
-  --text-primary: #f5f5f4;
-  --text-secondary: #b4b7c0;
-  --text-muted: #7c818d;
-  --text-inverse: #0a0b0e;
+  --text-primary: #f8fafc;
+  --text-secondary: #bcc4d6;
+  --text-muted: #7f8ba3;
+  --text-inverse: #06070c;
 
-  /* Primary Accent: Warm Studio Brass / Amber Gold */
-  --accent: #e6a93c;
-  --accent-hover: #f2ba52;
-  --accent-soft: rgba(230, 169, 60, 0.13);
-  --accent-border: rgba(230, 169, 60, 0.3);
+  /* Primary Accent: Molten Cinema Gold */
+  --accent: #fbbf24;
+  --accent-hover: #fcd34d;
+  --accent-gradient: linear-gradient(135deg, #f59e0b 0%, #fbbf24 55%, #f97316 100%);
+  --accent-soft: rgba(251, 191, 36, 0.14);
+  --accent-border: rgba(251, 191, 36, 0.36);
 
-  /* Status Palette */
+  /* Status Palette — Vibrant Cinema Accents */
   --success: #22c55e;
-  --success-soft: rgba(34, 197, 94, 0.13);
-  --info: #38bdf8;
-  --info-soft: rgba(56, 189, 248, 0.13);
+  --success-soft: rgba(34, 197, 94, 0.15);
+  --info: #22d3ee;
+  --info-soft: rgba(34, 211, 238, 0.14);
   --warning: #f59e0b;
-  --warning-soft: rgba(245, 158, 11, 0.14);
-  --danger: #ef4444;
-  --danger-soft: rgba(239, 68, 68, 0.13);
+  --warning-soft: rgba(245, 158, 11, 0.15);
+  --danger: #f43f5e;
+  --danger-soft: rgba(244, 63, 94, 0.15);
 
   /* Typography */
   --font-display: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
@@ -45,16 +46,17 @@
 
   /* Radii */
   --radius-xs: 8px;
-  --radius-sm: 10px;
-  --radius-md: 14px;
-  --radius-lg: 18px;
-  --radius-xl: 24px;
+  --radius-sm: 11px;
+  --radius-md: 15px;
+  --radius-lg: 20px;
+  --radius-xl: 26px;
   --radius-full: 9999px;
 
   /* Shadows & Depth */
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
-  --shadow-lg: 0 16px 48px rgba(0, 0, 0, 0.65);
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.45);
+  --shadow-md: 0 10px 30px rgba(0, 0, 0, 0.55);
+  --shadow-lg: 0 18px 54px rgba(0, 0, 0, 0.72);
+  --shadow-gold: 0 6px 22px rgba(245, 158, 11, 0.28);
 
   /* Layout */
   --header-height: 60px;
@@ -93,8 +95,9 @@ body {
 
 body {
   background-image:
-    radial-gradient(ellipse 80% 50% at 50% -15%, rgba(230, 169, 60, 0.06), transparent 65%),
-    radial-gradient(ellipse 60% 45% at 100% 100%, rgba(56, 189, 248, 0.03), transparent 60%);
+    radial-gradient(ellipse 90% 55% at 50% -18%, rgba(251, 191, 36, 0.11), transparent 62%),
+    radial-gradient(ellipse 65% 50% at 105% 18%, rgba(34, 211, 238, 0.08), transparent 60%),
+    radial-gradient(ellipse 70% 50% at -10% 95%, rgba(244, 63, 94, 0.06), transparent 62%);
   background-attachment: fixed;
 }
 
@@ -436,17 +439,18 @@ img, video {
    Core UI Primitives
    ========================================================================== */
 .card {
-  background: var(--bg-surface);
+  background: linear-gradient(160deg, rgba(19, 24, 38, 0.92), rgba(11, 14, 22, 0.96));
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   padding: 18px;
   box-shadow: var(--shadow-sm);
-  transition: border-color var(--t-fast), background var(--t-fast);
+  transition: border-color var(--t-fast), background var(--t-fast), box-shadow var(--t-fast);
 }
 
 .card-interactive:hover {
-  border-color: var(--border-default);
-  background: #14171f;
+  border-color: var(--accent-border);
+  background: linear-gradient(160deg, rgba(24, 31, 48, 0.96), rgba(13, 17, 27, 0.98));
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
 }
 
 .card-compact {
@@ -459,6 +463,17 @@ img, video {
   border: 1px solid var(--border-default);
   border-radius: var(--radius-lg);
   padding: 18px;
+}
+
+@keyframes kenBurnsZoom {
+  0% { transform: scale(1) translate3d(0, 0, 0); }
+  50% { transform: scale(1.09) translate3d(-1.5%, -1%, 0); }
+  100% { transform: scale(1.03) translate3d(1.5%, 0.5%, 0); }
+}
+
+.ken-burns-active {
+  animation: kenBurnsZoom 8s ease-in-out infinite alternate;
+  will-change: transform;
 }
 
 .section-header {
@@ -504,21 +519,24 @@ img, video {
   border-radius: var(--radius-sm);
   font-size: 0.85rem;
   font-weight: 600;
-  transition: background var(--t-fast), border-color var(--t-fast), transform var(--t-fast), color var(--t-fast);
+  transition: background var(--t-fast), border-color var(--t-fast), transform var(--t-fast), color var(--t-fast), box-shadow var(--t-fast);
   white-space: nowrap;
 }
 
 .btn:active:not(:disabled) {
-  transform: scale(0.98);
+  transform: scale(0.97);
 }
 
 .btn-primary {
-  background: var(--accent);
-  color: #0b0c0f;
+  background: var(--accent-gradient);
+  color: #090a0f;
+  font-weight: 700;
+  box-shadow: var(--shadow-gold);
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: var(--accent-hover);
+  filter: brightness(1.08);
+  box-shadow: 0 8px 26px rgba(245, 158, 11, 0.38);
 }
 
 .btn-secondary {

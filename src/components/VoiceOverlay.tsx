@@ -4,11 +4,13 @@ import type { AgentConfig } from '../types/agency';
 import { useAgency } from '../store/AgencyContext';
 import {
   createSpeechRecognizer,
+  getAgentVoiceProfile,
   getVoiceCapabilities,
-  speakText,
+  speakAsAgentDeviceVoice,
   stopSpeaking,
   type SpeechRecognitionInstance,
 } from '../services/voice';
+import { speakWithGeminiTTS, stopGeminiAudio } from '../services/geminiTts';
 import { AgentIcon } from './Icons';
 
 interface VoiceOverlayProps {
@@ -20,6 +22,7 @@ interface VoiceOverlayProps {
 export const VoiceOverlay: React.FC<VoiceOverlayProps> = ({ agent, projectId, onClose }) => {
   const { sendChatMessage, settings } = useAgency();
   const caps = getVoiceCapabilities();
+  const voiceProfile = getAgentVoiceProfile(agent.id);
 
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
@@ -27,7 +30,7 @@ export const VoiceOverlay: React.FC<VoiceOverlayProps> = ({ agent, projectId, on
   const [muted, setMuted] = useState(false);
   const [interimText, setInterimText] = useState('');
   const [lastSpoken, setLastSpoken] = useState('');
-  const [agentText, setAgentText] = useState(`Hi Piyush, I am ${agent.name}. Tap the microphone and speak directly to me.`);
+  const [agentText, setAgentText] = useState(`Namaste Boss Piyush! Main ${agent.name} hoon (${voiceProfile.label}). Mic dabao aur bolo!`);
   const [error, setError] = useState('');
 
   const recRef = useRef<SpeechRecognitionInstance | null>(null);
@@ -40,6 +43,7 @@ export const VoiceOverlay: React.FC<VoiceOverlayProps> = ({ agent, projectId, on
     }
     recRef.current = null;
     stopSpeaking();
+    stopGeminiAudio();
     setListening(false);
     setSpeaking(false);
   }, []);
@@ -66,24 +70,25 @@ export const VoiceOverlay: React.FC<VoiceOverlayProps> = ({ agent, projectId, on
       setThinking(false);
       if (reply) {
         setAgentText(reply.text);
-        if (!muted && caps.speechSynthesis) {
-          speakText(reply.text, {
-            rate: settings.voiceRate,
-            pitch: settings.voicePitch,
-            voiceName: settings.voiceName,
-            onStart: () => setSpeaking(true),
-            onEnd: () => setSpeaking(false),
-          });
+        if (!muted) {
+          setSpeaking(true);
+          const okGemini = await speakWithGeminiTTS(agent.id, reply.text, settings);
+          if (!okGemini) {
+            await speakAsAgentDeviceVoice(agent.id, reply.text, {
+              rateOverride: settings.voiceRate,
+            });
+          }
+          setSpeaking(false);
         }
       }
     },
-    [agent.id, projectId, sendChatMessage, muted, caps.speechSynthesis, settings.voiceRate, settings.voicePitch, settings.voiceName]
+    [agent.id, projectId, sendChatMessage, muted, settings]
   );
 
   const toggleListen = () => {
     setError('');
     if (!caps.speechRecognition) {
-      setError('Speech-to-text is not supported in this browser. Chrome on Android supports it natively.');
+      setError('Speech-to-text is browser mein support nahi hai. Chrome on Android par ye full work karta hai.');
       return;
     }
 
@@ -98,6 +103,7 @@ export const VoiceOverlay: React.FC<VoiceOverlayProps> = ({ agent, projectId, on
     }
 
     stopSpeaking();
+    stopGeminiAudio();
     setSpeaking(false);
 
     const rec = createSpeechRecognizer({
@@ -122,7 +128,7 @@ export const VoiceOverlay: React.FC<VoiceOverlayProps> = ({ agent, projectId, on
       rec.start();
       setListening(true);
     } catch {
-      setError('Microphone could not start. Check permissions.');
+      setError('Microphone start nahi ho paya. Permission check kijiye.');
       setListening(false);
     }
   };
@@ -132,22 +138,23 @@ export const VoiceOverlay: React.FC<VoiceOverlayProps> = ({ agent, projectId, on
     setMuted(next);
     if (next) {
       stopSpeaking();
+      stopGeminiAudio();
       setSpeaking(false);
     }
   };
 
   const statusLabel = thinking
-    ? 'Thinking...'
+    ? 'Soch rahe hain...'
     : speaking
-      ? `${agent.name} is speaking`
+      ? `${agent.name} bol rahe hain`
       : listening
-        ? 'Listening to you...'
-        : 'Ready — Tap mic to speak';
+        ? 'Sun rahe hain...'
+        : 'Ready — Mic dabao';
 
   return (
     <div className="voice-overlay" role="dialog" aria-label={`Voice chat with ${agent.name}`}>
       <div className="stack gap-2" style={{ alignItems: 'center', textAlign: 'center' }}>
-        <span className="badge badge-accent">{agent.code} · VOICE MODE</span>
+        <span className="badge badge-accent">{agent.code} · {voiceProfile.label}</span>
         <h2 style={{ fontSize: '1.35rem' }}>{agent.name}</h2>
         <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>{agent.role}</p>
       </div>
@@ -175,7 +182,7 @@ export const VoiceOverlay: React.FC<VoiceOverlayProps> = ({ agent, projectId, on
         <div className="card-compact" style={{ width: '100%', maxHeight: 165, overflowY: 'auto', textAlign: 'center' }}>
           {(interimText || lastSpoken) && (
             <p style={{ fontSize: '0.78rem', color: 'var(--accent)', marginBottom: 8 }}>
-              You: “{interimText || lastSpoken}”
+              Boss Piyush: “{interimText || lastSpoken}”
             </p>
           )}
           <p style={{ fontSize: '0.86rem', color: 'var(--text-primary)', lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>
@@ -183,12 +190,6 @@ export const VoiceOverlay: React.FC<VoiceOverlayProps> = ({ agent, projectId, on
             {agentText.length > 420 ? '…' : ''}
           </p>
         </div>
-
-        {!caps.speechRecognition && (
-          <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textAlign: 'center' }}>
-            Tip: Open this app in Chrome on Android for live voice-to-text, or exit Voice Mode to type.
-          </p>
-        )}
       </div>
 
       <div className="row gap-4" style={{ alignItems: 'center' }}>
@@ -208,8 +209,8 @@ export const VoiceOverlay: React.FC<VoiceOverlayProps> = ({ agent, projectId, on
             width: 74,
             height: 74,
             borderRadius: '50%',
-            background: listening ? 'var(--danger)' : 'var(--accent)',
-            color: listening ? '#fff' : '#0b0c0f',
+            background: listening ? 'var(--danger)' : 'var(--accent-gradient)',
+            color: listening ? '#fff' : '#090a0f',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',

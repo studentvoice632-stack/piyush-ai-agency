@@ -17,28 +17,30 @@ import { AssetPreview } from '../components/AssetPreview';
 import { TeamCallOverlay } from '../components/TeamCallOverlay';
 import { RealAISetupModal } from '../components/RealAISetupModal';
 import { getActiveProvider } from '../services/aiProvider';
+import { getAgentVoiceProfile } from '../services/voice';
 import { getProjectCompletionPct } from '../services/workflowEngine';
-import type { PipelineStageKey } from '../types/agency';
+import type { AgentId, PipelineStageKey } from '../types/agency';
 
 interface PipeCardSpec {
   num: string;
   key: PipelineStageKey;
+  agentId: AgentId;
   agentName: string;
   roleLabel: string;
 }
 
 const PIPE_CARDS: PipeCardSpec[] = [
-  { num: '01', key: 'research', agentName: 'Researcher', roleLabel: 'Topic & Hook Analysis' },
-  { num: '02', key: 'script', agentName: 'Content Strategist', roleLabel: 'Reel Script & Hook' },
-  { num: '03', key: 'quality_check', agentName: 'Quality Inspector', roleLabel: 'Script Quality Check' },
-  { num: '04', key: 'blueprint', agentName: 'Video Planner', roleLabel: 'Scene-by-Scene Plan' },
-  { num: '05', key: 'prompts', agentName: 'Creator 1', roleLabel: 'Visual Direction & Prompts' },
-  { num: '06', key: 'assets', agentName: 'Creator 2', roleLabel: 'Real 1080×1920 Visual Files' },
-  { num: '07', key: 'voice', agentName: 'Voice Coordinator', roleLabel: 'Aapki Voice Recordings' },
-  { num: '08', key: 'editing', agentName: 'Video Editor', roleLabel: '9:16 Video & Captions' },
-  { num: '09', key: 'final_audit', agentName: 'Final Auditor', roleLabel: 'Strict Quality Gate' },
-  { num: '10', key: 'thumbnail', agentName: 'Thumbnail Artist', roleLabel: 'Reel Cover Image' },
-  { num: '11', key: 'publishing', agentName: 'Publishing Manager', roleLabel: 'Caption, Hashtags & Checklist' },
+  { num: '01', key: 'research', agentId: 'researcher', agentName: 'Researcher', roleLabel: 'Topic & Hook Analysis' },
+  { num: '02', key: 'script', agentId: 'strategist', agentName: 'Content Strategist', roleLabel: 'Reel Script & Hook' },
+  { num: '03', key: 'quality_check', agentId: 'inspector', agentName: 'Quality Inspector', roleLabel: 'Script Quality Check' },
+  { num: '04', key: 'blueprint', agentId: 'planner', agentName: 'Video Planner', roleLabel: 'Scene-by-Scene Plan' },
+  { num: '05', key: 'prompts', agentId: 'creator1', agentName: 'Creator 1', roleLabel: 'Visual Direction & Prompts' },
+  { num: '06', key: 'assets', agentId: 'creator2', agentName: 'Creator 2', roleLabel: 'Real 1080×1920 Visual Files' },
+  { num: '07', key: 'voice', agentId: 'voice', agentName: 'Voice Coordinator', roleLabel: 'Aapki Voice Recordings' },
+  { num: '08', key: 'editing', agentId: 'editor', agentName: 'Video Editor', roleLabel: 'HD Video + Voice + Music' },
+  { num: '09', key: 'final_audit', agentId: 'auditor', agentName: 'Final Auditor', roleLabel: 'Strict Quality Gate' },
+  { num: '10', key: 'thumbnail', agentId: 'thumbnail', agentName: 'Thumbnail Artist', roleLabel: 'Reel Cover Image' },
+  { num: '11', key: 'publishing', agentId: 'publisher', agentName: 'Publishing Manager', roleLabel: 'Caption, Hashtags & Checklist' },
 ];
 
 export const DashboardPage: React.FC = () => {
@@ -255,25 +257,29 @@ export const DashboardPage: React.FC = () => {
           className="card-compact row-between"
           style={{
             width: '100%',
-            background: 'rgba(34,197,94,0.1)',
-            border: '1px solid rgba(34,197,94,0.32)',
-            color: '#86efac',
+            background: 'linear-gradient(135deg, rgba(34,211,238,0.12), rgba(34,197,94,0.1))',
+            border: '1px solid rgba(34,211,238,0.34)',
+            color: '#67e8f9',
             textAlign: 'left',
+            gap: 10,
           }}
           onClick={() => setAiSetupOpen(true)}
         >
-          <span className="row gap-2" style={{ fontSize: '0.8rem' }}>
-            <Cpu size={16} />
-            <strong>Real AI Brain + Natural Human Voice</strong> connect karein (Free Gemini Key)
-          </span>
-          <strong style={{ fontSize: '0.78rem' }}>Setup →</strong>
+          <div className="row gap-2" style={{ minWidth: 0, flex: 1 }}>
+            <Cpu size={17} style={{ flexShrink: 0 }} />
+            <div style={{ fontSize: '0.78rem', lineHeight: 1.35 }}>
+              <strong>Free Gemini AI Connect Karein</strong>
+              <div style={{ color: '#cbd5e1', fontSize: '0.7rem' }}>Real Brain + Studio Human Voices</div>
+            </div>
+          </div>
+          <strong style={{ fontSize: '0.78rem', flexShrink: 0, color: '#fbbf24' }}>Setup →</strong>
         </button>
       )}
 
       {/* ============================================================
           PIPE START POINT — Owner sirf yahan topic batata hai!
          ============================================================ */}
-      <section className="card stack gap-3" style={{ borderColor: 'var(--accent-border)' }}>
+      <section className="card stack gap-3" style={{ borderColor: 'var(--accent-border)', boxShadow: '0 8px 34px rgba(245,158,11,0.09)' }}>
         <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
           <div>
             <span className="badge badge-accent" style={{ marginBottom: 4 }}>START POINT · REEL PIPE</span>
@@ -286,6 +292,22 @@ export const DashboardPage: React.FC = () => {
           >
             <PhoneCall size={14} /> Call Team ({agents.length})
           </button>
+        </div>
+
+        {/* Dead-simple 3-step visual flow */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+          <div style={{ background: 'rgba(251,191,36,0.08)', border: '1px solid rgba(251,191,36,0.24)', borderRadius: 10, padding: '7px 8px', textAlign: 'center' }}>
+            <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#fbbf24' }}>1. TOPIC</div>
+            <div style={{ fontSize: '0.64rem', color: 'var(--text-secondary)' }}>Team likhegi</div>
+          </div>
+          <div style={{ background: 'rgba(34,211,238,0.08)', border: '1px solid rgba(34,211,238,0.24)', borderRadius: 10, padding: '7px 8px', textAlign: 'center' }}>
+            <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#22d3ee' }}>2. AWAAZ</div>
+            <div style={{ fontSize: '0.64rem', color: 'var(--text-secondary)' }}>Padh ke record</div>
+          </div>
+          <div style={{ background: 'rgba(34,197,94,0.08)', border: '1px solid rgba(34,197,94,0.24)', borderRadius: 10, padding: '7px 8px', textAlign: 'center' }}>
+            <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#4ade80' }}>3. HD VIDEO</div>
+            <div style={{ fontSize: '0.64rem', color: 'var(--text-secondary)' }}>Beat + Captions</div>
+          </div>
         </div>
 
         <form onSubmit={handleStartPipe} className="stack gap-3">
@@ -377,6 +399,7 @@ export const DashboardPage: React.FC = () => {
             {PIPE_CARDS.map((card) => {
               const st = activeProject.stageStatus[card.key];
               const meta = statusMeta(st);
+              const vp = getAgentVoiceProfile(card.agentId);
               const isOpen = expandedStage === card.key;
               return (
                 <div
@@ -396,7 +419,19 @@ export const DashboardPage: React.FC = () => {
                           {card.num}
                         </span>
                         <strong style={{ fontSize: '0.92rem' }}>{card.agentName}</strong>
-                        <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>— {card.roleLabel}</span>
+                        <span
+                          style={{
+                            fontSize: '0.62rem',
+                            fontWeight: 700,
+                            padding: '1px 6px',
+                            borderRadius: 99,
+                            background: vp.gender === 'female' ? 'rgba(244,114,182,0.16)' : 'rgba(34,211,238,0.16)',
+                            color: vp.gender === 'female' ? '#f9a8d4' : '#67e8f9',
+                          }}
+                        >
+                          {vp.gender === 'female' ? '♀' : '♂'}
+                        </span>
+                        <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>— {card.roleLabel}</span>
                       </div>
                     </div>
                     <div className="row gap-2" style={{ flexShrink: 0 }}>

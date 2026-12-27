@@ -22,3 +22,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Android APK build artifacts
+android-apk/build/
+android-apk/assets/
+*.apk
+*.keystore
